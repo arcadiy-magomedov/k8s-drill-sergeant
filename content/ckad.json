@@ -1,0 +1,1724 @@
+{
+  "version": 1,
+  "exam": "CKAD",
+  "domains": [
+    {"id": "design", "title": "Application Design and Build", "weight": 20},
+    {"id": "deployment", "title": "Application Deployment", "weight": 20},
+    {"id": "observability", "title": "Application Observability and Maintenance", "weight": 15},
+    {"id": "configuration", "title": "Application Environment, Configuration and Security", "weight": 25},
+    {"id": "networking", "title": "Services and Networking", "weight": 20}
+  ],
+  "lessons": [
+    {
+      "id": "images-and-builds",
+      "title": "Build an image, then reason about what actually runs",
+      "domain": "design",
+      "prerequisites": [],
+      "objectives": [
+        "Explain Dockerfile build steps, layers, tagging, and multi-stage builds.",
+        "Distinguish image identity, pull policy, and process startup configuration.",
+        "Diagnose image acquisition separately from application startup."
+      ],
+      "sections": [
+        {
+          "title": "A build produces an artifact, not a running Pod",
+          "body": "A Dockerfile describes a build: FROM chooses a base, COPY adds application files, RUN executes build-time work, and ENTRYPOINT/CMD supply runtime defaults. For a static site, FROM {{image}} followed by COPY site/ /usr/share/nginx/html/ changes the served content. docker build -t registry.example/ckad/site:v1 . builds and tags an image; pushing it makes it available to other nodes. A local build is not automatically present on a cluster node. Multi-stage builds use multiple FROM instructions and COPY --from to move selected artifacts into a smaller runtime stage without carrying the compiler and build tree."
+        },
+        {
+          "title": "Identity and pulling are separate decisions",
+          "body": "A tag is a movable registry reference; a digest identifies fixed content. The container's imagePullPolicy controls acquisition: IfNotPresent may use a node's cached image, Always resolves the reference through the registry but can reuse cached layers, and Never requires a local image. When policy is omitted, a non-latest tag normally defaults to IfNotPresent; latest or an omitted tag defaults to Always. This default is set when the object is created and is not automatically reconsidered after a later image change. Pin digests when exact reproducibility matters, and use imagePullSecrets for private-registry credentials rather than embedding credentials in an image reference."
+        },
+        {
+          "title": "The process must stay alive and be observable",
+          "body": "Pod container command corresponds to the image ENTRYPOINT and args corresponds to CMD. Supplying args alone keeps the default command but replaces its arguments. These arrays are not implicitly interpreted by a shell, so shell expansion requires explicitly invoking one. A server should remain in the foreground; a process that exits immediately can repeatedly restart even after exit code zero under restartPolicy Always. Investigate ImagePullBackOff through events, registry reachability, names, credentials, and architecture before application logs. Once pulling succeeds, inspect the actual imageID, termination state, and logs instead of assuming the tag proves which artifact ran."
+        }
+      ],
+      "misconceptions": [
+        "Always downloads every image layer again on every start.",
+        "Changing a registry tag updates already running containers.",
+        "Building an image on the workstation makes it available to every Kubernetes node."
+      ],
+      "questions": [
+        {
+          "prompt": "The registry tag for {{image}} is moved, but Pod {{name}} in {{namespace}} keeps running. Predict whether its process changes.",
+          "answer": "No. The existing container keeps its existing image; pulling and process replacement require a subsequent container start or workload update.",
+          "explanation": "A tag is resolved when an image is pulled, not continuously watched by a running container. A rollout with a pinned digest makes the intended replacement explicit."
+        },
+        {
+          "prompt": "Teach back why Pod {{name}} can be CrashLoopBackOff after every image pull succeeds, and contrast that with ImagePullBackOff.",
+          "answer": "CrashLoopBackOff means container restarts are being delayed after repeated termination; inspect its command, termination state, probes, and logs. ImagePullBackOff means image acquisition is failing; inspect pull events and registry access.",
+          "explanation": "Artifact acquisition and runtime execution happen at different stages. Successful pulling does not prove that the configured process is a suitable long-running server."
+        }
+      ],
+      "references": [
+        {"url": "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/", "claim": "Current CKAD domains, weights, and competencies, including image building, Helm, Kustomize, and networking."},
+        {"url": "https://kubernetes.io/docs/concepts/containers/images/", "claim": "Tags, digests, pull policies, policy defaulting, image caching, and private-image handling."},
+        {"url": "https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/", "claim": "Pod command and args override image startup defaults without an implicit shell."},
+        {"url": "https://docs.docker.com/build/concepts/dockerfile/", "claim": "Dockerfile instructions and the distinction between building images and starting containers."},
+        {"url": "https://docs.docker.com/build/building/multi-stage/", "claim": "Multiple FROM stages and selective COPY --from produce focused runtime images."}
+      ]
+    },
+    {
+      "id": "workload-reconciliation",
+      "title": "Choose a controller and follow reconciliation",
+      "domain": "design",
+      "prerequisites": ["images-and-builds"],
+      "objectives": [
+        "Choose between a Pod, Deployment, StatefulSet, DaemonSet, Job, and CronJob.",
+        "Trace desired state through controllers, scheduling, and kubelet execution.",
+        "Use labels, selectors, ownership, contexts, and namespaces deliberately."
+      ],
+      "sections": [
+        {
+          "title": "API acceptance is not execution",
+          "body": "The API server accepts an object's desired configuration; controllers then reconcile asynchronously. A Deployment manages ReplicaSets, which manage Pods. The scheduler assigns eligible unscheduled Pods to nodes, while each node's kubelet arranges container execution. spec states intent; status records observations that may lag. An accepted Deployment can therefore have zero running Pods because quota rejected Pod creation, scheduling cannot find capacity, or images cannot be pulled. First confirm the active kubeconfig context and namespace so that a correct diagnosis does not become a change to the wrong cluster."
+        },
+        {
+          "title": "Select by lifecycle and identity",
+          "body": "Use a Deployment for interchangeable, normally long-running replicas. Use a StatefulSet when stable Pod identity and per-replica storage associations matter. A DaemonSet places a Pod on each eligible node, rather than maintaining an arbitrary replica count. A Job tracks successful completion of finite work; a CronJob creates Jobs on a schedule. A bare Pod is useful for a disposable experiment, but no workload controller replaces it when deleted. Containers within a surviving Pod can restart; that is different from replacing the Pod after deletion or node loss."
+        },
+        {
+          "title": "Selectors connect independent objects",
+          "body": "Labels are metadata, and selectors identify matching objects; names are not an automatic relationship. Deployment metadata labels do not substitute for labels in spec.template.metadata.labels. The template's labels must satisfy the Deployment selector, and an apps/v1 Deployment selector cannot be changed after creation. Inspect ownerReferences when a deleted Pod reappears: edit the owning controller's template instead of repeatedly deleting its children. Scaling changes desired replica count without changing the Pod template. Use get, describe, and explicit namespace flags to compare the intended controller state with the Pods it actually owns."
+        }
+      ],
+      "misconceptions": [
+        "kubectl apply success means the application is running successfully.",
+        "Deleting a managed Pod permanently scales down its Deployment.",
+        "Every container restart creates a new Pod UID."
+      ],
+      "questions": [
+        {
+          "prompt": "Delete one Pod owned by Deployment {{name}} in {{namespace}} without changing replicas. Predict the controller's response.",
+          "answer": "Its ReplicaSet creates a replacement Pod to restore the desired count. The replacement has a new UID and may run on another node.",
+          "explanation": "The controller reconciles desired replicas; deleting a child changes observed state, not the controller's intent."
+        },
+        {
+          "prompt": "Teach back which controller fits a node-local log collector, a stable database replica identity, and a one-off migration.",
+          "answer": "DaemonSet for a collector on each eligible node, StatefulSet for stable per-replica identity, and Job for finite migration work.",
+          "explanation": "Lifecycle, placement, and identity requirements determine the controller. A familiar Deployment is not interchangeable with those guarantees."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/", "claim": "Controller selection for Deployments, StatefulSets, DaemonSets, Jobs, and CronJobs."},
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/", "claim": "Deployment ownership, selectors, Pod templates, scaling, and asynchronous rollout state."},
+        {"url": "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/", "claim": "Labels and selectors establish relationships independently of object names."}
+      ]
+    },
+    {
+      "id": "multi-container-pods",
+      "title": "Coordinate init containers, sidecars, and shared state",
+      "domain": "design",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Use init, sidecar, adapter, and ambassador patterns appropriately.",
+        "Distinguish shared Pod networking from explicitly shared volumes.",
+        "Explain native sidecar startup and Job-completion behavior."
+      ],
+      "sections": [
+        {
+          "title": "Share a lifecycle only when coupling is intentional",
+          "body": "Containers in a Pod are co-scheduled and share an IP address and port space, so localhost reaches a sibling and two processes cannot independently bind the same address and port. Their image filesystems are separate; sharing files requires mounting the same volume into both containers. A sidecar can ship logs, an adapter can translate an application's output, and an ambassador can proxy access to an external service. If components need independent scaling, scheduling, or rollout, separate Pods and a Service are usually a better boundary than a larger multi-container Pod."
+        },
+        {
+          "title": "Initialization is ordered; ordinary app startup is not",
+          "body": "Regular init containers run sequentially and must successfully complete before ordinary application containers start. They can generate configuration into a shared emptyDir or wait for a prerequisite, but should tolerate retries rather than assuming exactly-once execution. An init process that waits forever prevents the application from starting. Regular application containers have no general startup-order guarantee. Inspect initContainerStatuses and retrieve logs with the init container's name when a Pod is stuck initializing; changing the main application's readiness probe cannot repair an init container that never finishes."
+        },
+        {
+          "title": "Native sidecars have a distinct lifecycle",
+          "body": "On clusters supporting native sidecars, an initContainers entry with restartPolicy Always starts in init ordering but remains running alongside the application. Later init entries proceed once that sidecar has started; a startupProbe can gate that transition on real readiness. Unlike regular init containers, these sidecars can use probes. A native sidecar does not keep a Job incomplete after its main containers finish; a never-ending ordinary app container can. Verify the selected cluster's API support instead of copying a sidecar manifest into an older environment. Diagnose and collect logs per container, not just per Pod."
+        }
+      ],
+      "misconceptions": [
+        "Containers in a Pod automatically share their entire root filesystem.",
+        "The order of entries in containers guarantees application startup order.",
+        "A traditional forever-running app sidecar and a native sidecar have identical Job completion behavior."
+      ],
+      "questions": [
+        {
+          "prompt": "Pod {{name}} has an init container that writes /work/config and an app container that cannot find it. Predict the missing configuration.",
+          "answer": "Both containers need mounts of the same volume, with paths that refer to the same stored file.",
+          "explanation": "Sharing the Pod network and lifecycle does not merge image filesystems. The writer's private path is not automatically visible to the reader."
+        },
+        {
+          "prompt": "A Job's worker exits successfully but an ordinary log-shipping app container runs forever. Teach back why the Job stays active and how a native sidecar changes that.",
+          "answer": "The ordinary app container still prevents Pod success. A supported native sidecar under initContainers with restartPolicy Always does not block Job completion after the main work finishes.",
+          "explanation": "The Pod's completion semantics distinguish app containers from native sidecars; simply naming a container sidecar has no effect."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/pods/", "claim": "Pod containers share networking and can share explicitly mounted storage."},
+        {"url": "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/", "claim": "Sequential regular init execution, retries, and differences from application containers."},
+        {"url": "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/", "claim": "Restartable init sidecars, startup gating, probes, and nonblocking Job completion."}
+      ]
+    },
+    {
+      "id": "jobs-and-cronjobs",
+      "title": "Make batch work finite, repeatable, and scheduled",
+      "domain": "design",
+      "prerequisites": ["workload-reconciliation", "multi-container-pods"],
+      "objectives": [
+        "Relate Job completions, parallelism, retries, and execution deadlines.",
+        "Configure CronJob schedules, concurrency, suspension, and time zones.",
+        "Design work that tolerates retries and duplicate execution."
+      ],
+      "sections": [
+        {
+          "title": "Completion is a controller goal, not a guarantee of uniqueness",
+          "body": "A Job creates Pods until its completion criterion is met. For a fixed-count Job, completions is the required number of successful completions and parallelism bounds normal concurrent work; they are not synonyms. Its Pod restartPolicy must be Never or OnFailure. Never makes failures visible as separate failed Pods, while OnFailure can restart a container within its Pod. backoffLimit controls retry accounting, and activeDeadlineSeconds limits the Job's overall active duration. Design writes and external side effects to be idempotent because retries or exceptional duplicate starts can repeat work."
+        },
+        {
+          "title": "A CronJob schedules Jobs, not containers",
+          "body": "A CronJob's five-field schedule is interpreted in spec.timeZone when supplied; use a valid zone such as Etc/UTC rather than putting TZ or CRON_TZ inside the schedule. concurrencyPolicy Allow permits overlap, Forbid skips a run while a previous Job from that CronJob is active, and Replace replaces the active run. This policy does not coordinate unrelated CronJobs. startingDeadlineSeconds bounds how late a scheduled Job may start; it is not the duration allowed for the Job's execution. Scheduling is approximate, so recurring tasks must also tolerate missed or duplicate execution."
+        },
+        {
+          "title": "Inspect the right generation of work",
+          "body": "Setting a CronJob's suspend field pauses future Job creation but does not stop Jobs already running. Changing its jobTemplate affects subsequently created Jobs, not existing ones. Inspect the CronJob, the child Job's conditions, and the particular failed Pod's logs to locate the failed stage. A manual Job created from a CronJob is useful for testing its current template without waiting for the clock. Finished-job history limits and Job ttlSecondsAfterFinished control cleanup, so capture evidence before deletion. Many Job template changes require a new Job rather than modifying completed work in place."
+        }
+      ],
+      "misconceptions": [
+        "completions is the number of Pods that must run simultaneously.",
+        "Forbid ensures an operation runs exactly once across every scheduler and retry.",
+        "Suspending a CronJob terminates its existing Jobs."
+      ],
+      "questions": [
+        {
+          "prompt": "Job {{name}} has completions 6 and parallelism 2. Predict how many successes it targets and whether it normally starts six Pods at once.",
+          "answer": "It targets six successful completions and normally runs at most two workers concurrently.",
+          "explanation": "Completions defines finished work; parallelism controls concurrent execution. Retries can increase the total number of Pods created."
+        },
+        {
+          "prompt": "Teach back why a payment exporter scheduled with concurrencyPolicy Forbid still needs idempotent writes.",
+          "answer": "Forbid only suppresses overlapping scheduled Jobs from that CronJob. Job retries, exceptional duplicate execution, or manually created Jobs can still repeat the export.",
+          "explanation": "Controller scheduling and retry behavior do not provide exactly-once external side effects."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/job/", "claim": "Job completions, parallelism, restart policies, retry limits, deadlines, idempotency, and cleanup."},
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/", "claim": "Schedules, timeZone, concurrencyPolicy, starting deadlines, suspension, and future-template semantics."}
+      ]
+    },
+    {
+      "id": "volumes-and-claims",
+      "title": "Match storage lifetime to the data",
+      "domain": "design",
+      "prerequisites": ["workload-reconciliation", "multi-container-pods"],
+      "objectives": [
+        "Distinguish container writable layers, emptyDir, and persistent storage.",
+        "Trace PVC provisioning, binding, mounting, and application access.",
+        "Interpret access modes, delayed binding, and reclaim policy safely."
+      ],
+      "sections": [
+        {
+          "title": "Three lifetimes, three failure consequences",
+          "body": "Treat files written only to a container's writable layer as disposable on container recreation. An emptyDir belongs to the Pod and survives an individual container restart, making it useful for shared scratch data or init-generated files. It is deleted when the Pod is removed from its node; a replacement Pod does not inherit it. A memory-backed emptyDir uses memory, not free disk, and can contribute to memory-limit pressure. A PVC-backed volume separates storage lifetime from the Pod. Mount the volume in each container that needs it; declaring a volume alone does not change application paths."
+        },
+        {
+          "title": "A claim is a request that several components must satisfy",
+          "body": "A PersistentVolume is cluster-scoped; a PersistentVolumeClaim and the Pod that consumes it are namespaced and must share a namespace. A PVC requests capacity, access modes, and a StorageClass. Binding or dynamic provisioning must find compatible storage before mounting and filesystem permissions can matter. A Pending claim can be healthy when its StorageClass uses WaitForFirstConsumer, which waits for a consuming Pod so placement and storage topology can be considered together. Inspect claim events, StorageClass settings, Pod scheduling events, and mount errors rather than repeatedly recreating the claim."
+        },
+        {
+          "title": "Access modes are not backups or retention promises",
+          "body": "ReadWriteOnce generally permits read-write mounting on one node, not exactly one Pod; multiple Pods on that node can share it. ReadWriteOncePod provides single-Pod access for supported CSI storage. ReadWriteMany requires a compatible backend rather than a YAML wish. A PV's reclaim policy matters after claim deletion: Retain preserves the storage asset for manual handling, while supported Delete reclamation removes the asset as well as the PV. Dynamically provisioned storage commonly inherits Delete from its StorageClass. Verify reclaim behavior before deleting a PVC, and do not replace persistent storage with hostPath just to silence an error."
+        }
+      ],
+      "misconceptions": [
+        "emptyDir survives replacement of the Pod.",
+        "ReadWriteOnce means only one Pod can ever mount the claim.",
+        "Deleting a PVC always preserves the underlying data."
+      ],
+      "questions": [
+        {
+          "prompt": "The app container in Pod {{name}} restarts, then the whole Pod is replaced. Predict what happens to files in its emptyDir at each step.",
+          "answer": "The files survive the container restart but are lost when the old Pod's emptyDir is removed; the replacement Pod receives its own empty volume.",
+          "explanation": "emptyDir is scoped to the Pod's lifetime on its node, not the container and not the controller."
+        },
+        {
+          "prompt": "PVC {{name}} in {{namespace}} is Pending with WaitForFirstConsumer and no consuming Pod. Teach back why immediately changing its StorageClass is premature.",
+          "answer": "Delayed binding intentionally waits for a consumer's placement requirements. Create or inspect the intended consumer and its events before treating Pending as failed provisioning.",
+          "explanation": "Storage topology and scheduling interact. The phase alone cannot distinguish expected waiting from an actual provisioning fault."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/storage/volumes/", "claim": "Container filesystems, explicit mounts, and ephemeral volume lifetimes."},
+        {"url": "https://kubernetes.io/docs/concepts/storage/persistent-volumes/", "claim": "PVC/PV scope, access modes including RWO versus RWOP, binding, and reclaim policies."},
+        {"url": "https://kubernetes.io/docs/concepts/storage/storage-classes/", "claim": "Dynamic provisioning, reclaim defaults, topology, and WaitForFirstConsumer binding."}
+      ]
+    },
+    {
+      "id": "deployment-rollouts",
+      "title": "Control rolling updates and diagnose stalled releases",
+      "domain": "deployment",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Identify which changes create a Deployment revision.",
+        "Reason about maxSurge, maxUnavailable, readiness, and capacity.",
+        "Inspect, pause, resume, and roll back a rollout without confusing configuration with data."
+      ],
+      "sections": [
+        {
+          "title": "A rollout follows the Pod template",
+          "body": "Changing a Deployment's Pod template creates a new rollout and normally a new ReplicaSet. Changing the replica count or only the Deployment's own metadata does not create a new template revision. Set a named container's image in the template rather than editing one running Pod. The Deployment controller scales new and old ReplicaSets toward the desired state. Record the intended artifact and inspect rollout status, history, ReplicaSets, and Pod conditions; an API update returning successfully says nothing about whether the new generation became available."
+        },
+        {
+          "title": "Availability budgets consume real capacity",
+          "body": "RollingUpdate uses maxSurge to permit extra replicas and maxUnavailable to permit fewer available replicas. Percentage surge rounds up and percentage unavailable rounds down; both cannot be zero. With four replicas, maxSurge 1 and maxUnavailable 0, the controller needs capacity for an extra Pod before retiring an available old replica. Readiness and minReadySeconds affect when a new replica counts as available. Quota, insufficient node resources, image failures, or failing readiness can stall progress. Terminating Pods may still consume resources, so actual transient usage can exceed the simple surge calculation."
+        },
+        {
+          "title": "Recovery needs evidence and an explicit decision",
+          "body": "progressDeadlineSeconds can produce a ProgressDeadlineExceeded condition; it does not automatically roll back the Deployment. Pause a rollout to stop further Deployment rollout progress while you investigate, then resume after repairing the template or environment. Existing Pods and unrelated controllers still operate during a pause, and rollback requires the Deployment to be unpaused. rollout undo restores a retained earlier Pod template, not database contents or independently edited ConfigMaps and Secrets. History retention bounds what is recoverable. After rollback, verify availability and an application request rather than accepting a successful undo command as proof of recovery."
+        }
+      ],
+      "misconceptions": [
+        "Scaling a Deployment always creates a new rollout revision.",
+        "ProgressDeadlineExceeded automatically restores the last healthy revision.",
+        "A Deployment rollback reverses a database migration."
+      ],
+      "questions": [
+        {
+          "prompt": "Deployment {{name}} has four healthy replicas, maxSurge 1, maxUnavailable 0, and no capacity for another Pod. Predict why an image update can stall.",
+          "answer": "The new Pod cannot schedule, and the controller cannot deliberately remove an available old replica while honoring zero unavailability.",
+          "explanation": "The availability policy relies on spare capacity. Inspect scheduling and quota evidence instead of weakening readiness to make the rollout appear successful."
+        },
+        {
+          "prompt": "Teach back why rollout undo for {{name}} might restore the image but not restore the application's behavior.",
+          "answer": "The old template can still read changed external configuration or incompatible persistent data. Undo does not reverse those independent state changes.",
+          "explanation": "A Deployment revision captures its Pod template, not a transaction spanning every dependent resource and external system."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/", "claim": "Template-triggered revisions, rolling-update budgets and rounding, readiness, pause/resume, progress deadlines, and rollback limitations."}
+      ]
+    },
+    {
+      "id": "release-strategies",
+      "title": "Separate replica replacement from traffic release",
+      "domain": "deployment",
+      "prerequisites": ["deployment-rollouts"],
+      "objectives": [
+        "Implement blue/green and simple canary releases with Deployments and Service selectors.",
+        "Distinguish approximate endpoint-based distribution from weighted traffic routing.",
+        "Plan release verification, rollback, and shared-state compatibility."
+      ],
+      "sections": [
+        {
+          "title": "A Service selector is a release lever",
+          "body": "Deployment controllers decide which replicas exist; a Service selector decides which matching Pods in its namespace become backends. Keep a stable app label and separate track labels such as blue, green, or canary in Pod templates. A Service using app plus track blue can continue serving blue while a separate green Deployment becomes ready. Inspect green directly or through a preview Service before changing the production selector. Selector changes propagate through EndpointSlices and the data plane asynchronously, and existing connections may survive a change; blue/green is not an instantaneous transaction."
+        },
+        {
+          "title": "Blue/green and canary optimize different risks",
+          "body": "Blue/green keeps two versions ready and switches the selected track, allowing a quick selector rollback at the cost of duplicate capacity. A basic canary can use a Service selecting both stable and canary Pods, with a small canary replica count. One canary among ten ready endpoints is not a guaranteed ten percent of requests: routing implementation, connection reuse, session affinity, and client behavior affect the distribution. Precise weighted traffic splitting needs an appropriate routing implementation beyond a plain Service selector. Keep controllers' selectors distinct so they do not claim each other's Pods."
+        },
+        {
+          "title": "A release includes compatibility and rollback evidence",
+          "body": "Readiness proves the configured check passes, not that the release meets user-facing goals. Compare errors, latency, logs, and representative requests before expanding a canary or switching production. Both versions may share a database, queue, and persistent storage, so use changes compatible with coexistence and rollback. Preserve the old replicas long enough to make reversal meaningful, but understand that changing traffic back cannot undo external side effects. Write the expected backend set before a selector change and inspect EndpointSlices afterward; this distinguishes a routing mistake from a healthy route to a broken application."
+        }
+      ],
+      "misconceptions": [
+        "A Service selecting one canary and nine stable Pods guarantees exactly ten percent of HTTP requests to canary.",
+        "A selector switch immediately terminates all existing connections to the old version.",
+        "Two ready versions are necessarily compatible with the same database schema."
+      ],
+      "questions": [
+        {
+          "prompt": "Service {{name}} selects app={{name}},track=blue. Green Pods are ready but have track=green. Predict whether ordinary Service traffic reaches green.",
+          "answer": "No, not through that selector. The selected backend set still excludes green; use a preview route or deliberately change the production selector.",
+          "explanation": "A Pod becoming ready does not override label selection. Eligibility requires both matching selection and suitable endpoint readiness."
+        },
+        {
+          "prompt": "Teach back why changing a canary replica ratio is useful but not equivalent to configuring an exact request percentage.",
+          "answer": "It changes the number of eligible backends, but actual traffic depends on connection-level balancing, reuse, affinity, and clients. Exact weighting requires a capable traffic router.",
+          "explanation": "Replica count is a workload property; request distribution is a data-plane behavior."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/", "claim": "Multiple Deployments and Pod labels support canary-style release organization."},
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/service/", "claim": "Service selectors, endpoint updates, traffic policies, and session affinity are separate from Deployment rollout."},
+        {"url": "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/", "claim": "Blue/green and canary strategies using Kubernetes primitives are CKAD deployment competencies."}
+      ]
+    },
+    {
+      "id": "helm-releases",
+      "title": "Deploy and inspect an existing Helm chart",
+      "domain": "deployment",
+      "prerequisites": ["deployment-rollouts"],
+      "objectives": [
+        "Distinguish charts, values, rendered manifests, and release revisions.",
+        "Install or upgrade a reviewed package and inspect its effective configuration.",
+        "Verify readiness and perform an informed Helm rollback."
+      ],
+      "sections": [
+        {
+          "title": "A chart is a package; a release is an installation",
+          "body": "A Helm chart packages templates, defaults, and metadata. A release is a named installation of a chart in a namespace, with its own configuration and revision history. Review an existing chart's values and rendered resources before installing it; charts can request powerful RBAC or cluster-scoped objects, not just create a Deployment. Use a trusted local chart, repository chart, or OCI reference and pin the intended chart version when reproducibility matters. helm show values describes the package's defaults, while helm get values inspects a particular release's supplied values."
+        },
+        {
+          "title": "Rendering and installation answer different questions",
+          "body": "helm template renders locally and is useful for inspecting names, selectors, resources, and configuration references, but does not prove server admission or application health. Values files override chart defaults, and explicit --set values override corresponding file values. helm upgrade --install can create a missing release or update an existing one. Namespace selection is explicit; --create-namespace is useful only when namespace creation is intended and permitted. --wait observes Helm's supported readiness conditions, not every business-level check. Helm's --timeout applies to individual Kubernetes operations, such as hook Jobs; separate hook and readiness phases can make total elapsed time exceed that timeout. Inspect workloads and make representative requests."
+        },
+        {
+          "title": "Release history is not a backup",
+          "body": "Use helm status, helm history, helm get values, and helm get manifest to compare the intended package with installed state. helm rollback selects a release revision, which is not the same numbering as Deployment rollout history. Helm recovery reapplies release resources; it is not a database restore, and hooks or CRD lifecycle behavior can require separate attention. A failed operation may leave resources to inspect instead of erasing all evidence. Distinguish Helm client-major-version options from Kubernetes behavior and check local help when using version-specific failure or waiting flags."
+        }
+      ],
+      "misconceptions": [
+        "A chart version, application image version, and release revision are the same identifier.",
+        "helm template proves the cluster will admit and successfully run the rendered application.",
+        "Helm rollback restores every external dependency and persistent data item."
+      ],
+      "questions": [
+        {
+          "prompt": "Release {{name}} is revision 4 and its Deployment is revision 7. Predict which history helm rollback {{name}} 2 uses.",
+          "answer": "It uses Helm release revision 2, not Deployment revision 2.",
+          "explanation": "Helm tracks a release's package configuration and resources independently from a Deployment controller's Pod-template history."
+        },
+        {
+          "prompt": "Teach back why a successful helm template for chart {{name}} does not prove installation will succeed in {{namespace}}.",
+          "answer": "Rendering does not establish API availability, authorization, admission acceptance, scheduling capacity, storage readiness, or application correctness.",
+          "explanation": "Local manifest generation is a useful inspection stage, not an end-to-end execution test."
+        }
+      ],
+      "references": [
+        {"url": "https://helm.sh/docs/intro/using_helm/", "claim": "Charts, releases, values precedence, installation, upgrades, inspection, waiting, and recovery."},
+        {"url": "https://helm.sh/docs/helm/helm_rollback/", "claim": "Rollback arguments identify a Helm release revision; --timeout applies to an individual Kubernetes operation, not a hard deadline for the complete rollback."},
+        {"url": "https://helm.sh/docs/helm/helm_upgrade/", "claim": "Upgrade supports --install and readiness waiting; --timeout limits waiting for individual Kubernetes operations, including hook Jobs."},
+        {"url": "https://helm.sh/docs/topics/charts/", "claim": "Charts can include multiple resource types, hooks, and specially handled CRDs."}
+      ]
+    },
+    {
+      "id": "kustomize-overlays",
+      "title": "Compose declarative environments with Kustomize",
+      "domain": "deployment",
+      "prerequisites": ["deployment-rollouts"],
+      "objectives": [
+        "Distinguish a reusable base from an environment overlay.",
+        "Render, compare, and apply a kustomization with kubectl.",
+        "Explain patches, image transforms, and generated configuration hashes."
+      ],
+      "sections": [
+        {
+          "title": "Transform resources rather than template text",
+          "body": "Kustomize composes Kubernetes YAML through a kustomization.yaml. A base holds reusable resources; an overlay references resources and applies environment-specific changes such as replica counts, image replacements, namespaces, name prefixes, and targeted patches. This differs from Helm's chart templates and release state. Keep selectors and Pod labels consistent when transforming labels or names, and inspect the resulting resources rather than guessing how a transformer handles a field. Custom-resource fields may need explicit transformer configuration because built-in name-reference knowledge is not universal."
+        },
+        {
+          "title": "Render first, then validate the selected environment",
+          "body": "kubectl kustomize overlay prints the composed manifests without submitting them. kubectl diff -k overlay compares rendered desired state with live objects, and kubectl apply -k overlay submits that composition. By contrast, apply -f on a directory does not perform Kustomize composition. Server-side dry-run adds API and admission validation when available, but even accepted resources still require execution checks. A diff exit code indicating differences is expected evidence, not automatically a failure to render. Treat the overlay directory and target context as part of the change, not incidental command arguments."
+        },
+        {
+          "title": "Generated configuration can trigger a real rollout",
+          "body": "configMapGenerator and secretGenerator create configuration resources from literals or files. By default, a content-derived name suffix changes when generated data changes, and recognized references are rewritten to the generated name. If a Deployment template's reference changes, the new template triggers a rollout, helping avoid stale environment-variable configuration. Disabling the suffix or updating an independently named ConfigMap removes that automatic reference change. Generated Secrets are still sensitive; generation is not encryption. A pure apply does not by itself garbage-collect every obsolete generated object, so resource lifecycle and cleanup need an explicit plan."
+        }
+      ],
+      "misconceptions": [
+        "kubectl apply -f overlay and kubectl apply -k overlay perform the same operation.",
+        "Kustomize creates Helm-style release history.",
+        "A generated Secret is safe to publish because Kustomize generated it."
+      ],
+      "questions": [
+        {
+          "prompt": "An overlay changes generated ConfigMap content referenced by Deployment {{name}}. Predict why a rollout can occur without editing the image.",
+          "answer": "The generated ConfigMap name's hash changes and Kustomize rewrites the template reference, changing the Deployment's Pod template.",
+          "explanation": "The controller reacts to a changed template, not to an image-only rule or direct monitoring of arbitrary ConfigMap contents."
+        },
+        {
+          "prompt": "Teach back the distinct observations provided by kubectl kustomize, kubectl diff -k, and kubectl apply -k.",
+          "answer": "They respectively render the composition, compare desired rendered state with live state, and submit the composition to the cluster.",
+          "explanation": "Separating rendering, comparison, and mutation makes environment mistakes visible before applying them."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/", "claim": "Bases, overlays, patches, transforms, generators, hash suffixes, and kubectl render/apply commands."},
+        {"url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/", "claim": "Diff can consume a kustomization and uses distinct exit codes for no differences, differences, and errors."}
+      ]
+    },
+    {
+      "id": "probes-and-lifecycle",
+      "title": "Use probes to choose routing or restart",
+      "domain": "observability",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Predict the different consequences of startup, readiness, and liveness failures.",
+        "Select meaningful probe mechanisms and timing budgets.",
+        "Diagnose restart loops without masking application faults."
+      ],
+      "sections": [
+        {
+          "title": "Three questions, three consequences",
+          "body": "A startup probe asks whether initialization has completed. Until it succeeds, the kubelet does not run that container's liveness or readiness probes. A readiness probe asks whether the container should receive normal Service traffic; failure makes the Pod unready without restarting the container. A liveness probe asks whether restarting this container is an appropriate recovery action; repeated failure causes termination and restart according to restart policy. Running is therefore not synonymous with Ready, and an application can remain running while intentionally removed from ordinary ready backends."
+        },
+        {
+          "title": "A check is only as meaningful as its contract",
+          "body": "HTTP probe success normally means a response status from 200 through 399; TCP success means a connection opened; exec success means exit code zero. None proves every application function works. Use paths and ports actually served by the application, and distinguish Service ports from the container port a kubelet probe targets. Tune initial delays, periods, timeouts, and failure thresholds to observed startup and failure behavior. A startup probe can allow a long initialization window without making steady-state liveness detection equally slow. Excessively aggressive probes can themselves overload or repeatedly restart a struggling application."
+        },
+        {
+          "title": "Avoid turning a dependency outage into a restart storm",
+          "body": "If a database outage makes a server temporarily unable to serve requests, readiness may appropriately fail while liveness continues to pass if the process can recover. Making every external dependency a liveness requirement can restart all replicas and increase recovery pressure. Examine probe events, restart counts, current and previous logs, and termination reasons before widening thresholds or deleting checks. Endpoint readiness changes propagate asynchronously, and options such as publishNotReadyAddresses alter normal Service behavior. Verify both the intended routing consequence and the underlying recovery behavior."
+        }
+      ],
+      "misconceptions": [
+        "A failing readiness probe restarts its container.",
+        "A successful TCP probe proves the application returns correct HTTP responses.",
+        "Liveness should always fail whenever any external dependency is unavailable."
+      ],
+      "questions": [
+        {
+          "prompt": "Pod {{name}} in {{namespace}} has a passing liveness probe and a repeatedly failing readiness probe. Predict its restart count and normal Service eligibility.",
+          "answer": "Readiness failures alone do not increase restarts. The Pod becomes unready and is normally excluded from ready Service backends.",
+          "explanation": "Readiness controls traffic eligibility, whereas liveness controls container recovery. Other failures could independently cause restarts."
+        },
+        {
+          "prompt": "Teach back why a startup probe is safer than simply allowing a five-minute liveness interval for a slow-starting server.",
+          "answer": "Startup can provide a generous initialization budget while a separate liveness probe retains fast steady-state failure detection after startup succeeds.",
+          "explanation": "The startup gate separates initialization tolerance from ongoing responsiveness."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/workloads/pods/probes/", "claim": "Startup gating, readiness versus liveness consequences, timing, and cascading-failure risks."},
+        {"url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/", "claim": "HTTP, TCP, exec, and other probe mechanisms, success criteria, and configuration."}
+      ]
+    },
+    {
+      "id": "debugging-and-evidence",
+      "title": "Build a failure timeline from events, logs, and metrics",
+      "domain": "observability",
+      "prerequisites": ["probes-and-lifecycle", "multi-container-pods"],
+      "objectives": [
+        "Separate admission, scheduling, pulling, starting, and runtime failures.",
+        "Choose current, previous, and per-container logs deliberately.",
+        "Use events, resource metrics, exec, and ephemeral debugging with appropriate limits."
+      ],
+      "sections": [
+        {
+          "title": "Locate the failed transition before changing anything",
+          "body": "Start with context, namespace, workload status, and Pod details. If no Pod exists, inspect the owning controller and events for admission or quota failures. An unscheduled Pending Pod suggests scheduler constraints or storage; a scheduled Pod stuck waiting may have image or mount errors. CrashLoopBackOff is a container waiting reason during restart backoff, not a standalone Pod phase or a root cause. Compare state, lastState, conditions, restart counts, and events. Events are time-limited observations and can be aggregated, so retain useful evidence and correlate timestamps instead of treating one message as a complete timeline."
+        },
+        {
+          "title": "Ask the right process for the right logs",
+          "body": "kubectl logs retrieves a container's captured stdout and stderr, not every file the application wrote. Select the app or init container explicitly in a multi-container Pod. --previous requests the previous terminated instance of that container within the same Pod; it does not find an arbitrarily old Pod or Deployment revision. --since and --tail bound evidence while preserving enough context. A newly replaced Pod cannot provide the deleted predecessor's logs through --previous. Long-term retention and cross-Pod history require a logging backend beyond the basic kubelet log interface."
+        },
+        {
+          "title": "Choose tools that can actually observe the hypothesis",
+          "body": "kubectl top uses the resource metrics API, commonly supplied by Metrics Server, and shows recent usage rather than scheduling requests or a complete performance history. Absence of metrics is not proof of zero use. kubectl exec needs a running target container and an executable present in its image. A minimal image may have no shell; an ephemeral container added with kubectl debug can supply tools, subject to API permissions, admission, image availability, and runtime namespace support. Targeting a process namespace is not guaranteed by every runtime. Form a prediction, collect discriminating evidence, make one minimal change, and verify recovery."
+        }
+      ],
+      "misconceptions": [
+        "CrashLoopBackOff is the root cause of a failure.",
+        "kubectl logs --previous retrieves any old Pod from the Deployment.",
+        "kubectl top works on every cluster without a metrics API."
+      ],
+      "questions": [
+        {
+          "prompt": "Pod {{name}} has restarted three times and its current logs only show startup. Predict the next useful log request before deleting it.",
+          "answer": "Request previous logs for the failing container in {{name}}, and inspect lastState and events alongside them.",
+          "explanation": "The terminated instance may contain the failure immediately preceding restart. Deleting the Pod can destroy access to that local evidence."
+        },
+        {
+          "prompt": "Teach back why kubectl exec {{name}} -- sh can fail even when the application is healthy, and what an ephemeral debugger adds.",
+          "answer": "The image may not contain sh. A permitted ephemeral container supplies a separate tool image without requiring a shell in the application image.",
+          "explanation": "Tool availability is an image property; exec failure is not automatically an application failure. Namespace visibility and admission still require verification."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/", "claim": "Pod diagnosis, describe output, per-container state, exec, and ephemeral debugging."},
+        {"url": "https://kubernetes.io/docs/concepts/cluster-administration/logging/", "claim": "Container stdout/stderr logging, previous-instance logs, and local retention limitations."},
+        {"url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/", "claim": "top depends on Metrics Server or a compatible metrics API and reports recent resource usage."},
+        {"url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/", "claim": "Pod phases are distinct from container states and displayed restart-backoff reasons."},
+        {"url": "https://v1-37.docs.kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/", "claim": "debug does not attach by default unless stdin is requested; explicit --attach=true returns output independently of --target process-namespace selection."}
+      ]
+    },
+    {
+      "id": "api-discovery-and-migration",
+      "title": "Discover the served API and migrate old manifests",
+      "domain": "observability",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Use API discovery and explain instead of assuming an old example is supported.",
+        "Distinguish deprecation warnings from removal and schema changes.",
+        "Validate migrated objects without confusing admission with runtime success."
+      ],
+      "sections": [
+        {
+          "title": "Kinds live inside versioned APIs",
+          "body": "apiVersion and kind identify an API schema, not merely a preferred serialization style. kubectl api-resources discovers resource names, short names, groups, and namespaced scope; kubectl api-versions lists served group versions. kubectl explain with an explicit api-version describes the relevant field schema. Use the actual lab server's discovery rather than assuming the newest online documentation exactly matches it. A no matches for kind error can indicate a removed API version, a misspelling, or an uninstalled CRD, so distinguish those hypotheses before editing unrelated permissions."
+        },
+        {
+          "title": "Migration can change structure, not only apiVersion",
+          "body": "Deprecated APIs may still be served with warnings; removed versions are no longer accepted at that endpoint. CronJob uses batch/v1 instead of the removed batch/v1beta1. Ingress uses networking.k8s.io/v1; its backend uses service.name and service.port.name or number rather than the older flat serviceName and servicePort fields, and paths require pathType. Read the deprecation guide for each affected kind because defaults and behavior can also change. Do not mechanically replace strings across a manifest and assume the resulting structure is valid."
+        },
+        {
+          "title": "Validation is one stage in a safe update",
+          "body": "Render the exact manifest you intend to use, inspect the served schema, and run server-side dry-run to exercise API validation and compatible admission without persisting the object. This can reveal missing fields or admission rejection but cannot prove controllers, scheduling, image pulls, and application behavior will succeed. A removed API endpoint does not imply the resource's stored data vanished; supported served versions can expose the same underlying objects. Client warnings and API-server validation are maintenance evidence: migrate before removal, then verify the resulting live behavior and the relevant controller's status."
+        }
+      ],
+      "misconceptions": [
+        "An API marked deprecated is already unavailable.",
+        "Updating apiVersion is always sufficient to migrate an old manifest.",
+        "Server dry-run proves the application can start successfully."
+      ],
+      "questions": [
+        {
+          "prompt": "An old Ingress manifest for {{name}} is changed to networking.k8s.io/v1 but still uses backend.serviceName. Predict the next problem.",
+          "answer": "The backend structure does not match the v1 schema; use service.name and service.port and supply a valid pathType.",
+          "explanation": "API migration includes field layout and required-field changes, not just choosing a currently served version string."
+        },
+        {
+          "prompt": "Teach back two different reasons no matches for kind could occur for an object in {{namespace}}, and how discovery separates them.",
+          "answer": "The requested API version may have been removed, or the kind may be a custom resource whose CRD is absent. Check api-resources, api-versions, the CRD inventory, and the deprecation guide.",
+          "explanation": "The error concerns resource discovery; it does not by itself identify authentication or application execution as the cause."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/reference/using-api/deprecation-guide/", "claim": "API removal versus deprecation, CronJob batch/v1 migration, and Ingress v1 schema changes."},
+        {"url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/", "claim": "Resource discovery includes group, kind, verbs, short names, and namespaced scope."},
+        {"url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/", "claim": "explain inspects resource fields and can select an explicit API version."},
+        {"url": "https://kubernetes.io/docs/reference/using-api/api-concepts/", "claim": "Served API representations, validation, and server-side dry-run behavior."}
+      ]
+    },
+    {
+      "id": "resource-budgets",
+      "title": "Connect requests and limits to quotas and failure modes",
+      "domain": "configuration",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Predict scheduling, CPU throttling, and memory-limit consequences.",
+        "Distinguish per-container defaults from namespace-wide quota enforcement.",
+        "Diagnose admission rejection separately from scheduling and runtime pressure."
+      ],
+      "sections": [
+        {
+          "title": "Requests place work; limits constrain execution",
+          "body": "The scheduler uses effective resource requests to decide whether a Pod fits; low observed usage on a node does not erase already allocated requests. A container can use more CPU than its request when capacity is available, but a CPU limit can throttle it. Memory-limit enforcement is reactive and can cause OOM termination; eviction from node pressure is a different mechanism. Use correct units: 500m CPU is half a core, 256Mi is a binary memory quantity, and 256m memory means a tiny fractional byte quantity rather than megabytes. Define requests and limits intentionally rather than copying convenient numbers."
+        },
+        {
+          "title": "Admission policies shape the effective Pod",
+          "body": "A LimitRange can inject default requests and limits and validate per-container or per-Pod bounds when a Pod is admitted. ResourceQuota caps aggregate namespace consumption or object counts. A namespace quota for CPU or memory can require resource declarations, with LimitRange defaults satisfying some missing fields. A quota violation rejects creation, often with 403 Forbidden; it is not an unschedulable Pod waiting for the scheduler. Updating a LimitRange does not rewrite existing Pods. If a request is omitted but a limit is supplied, Kubernetes may default the request to that limit when no other default request applies."
+        },
+        {
+          "title": "Follow the failure to its enforcement point",
+          "body": "If a Deployment has no new Pods, inspect its ReplicaSet events for admission rejection. If a Pod exists but has no node, inspect scheduling events and requests. If it runs slowly, compare recent metrics with CPU limits and application latency; if it restarts, inspect lastState for OOMKilled and consider memory use, limits, and node conditions. A rolling update may temporarily need quota for extra replicas. Set resources on the controller template so replacements inherit the repair, then verify both rollout and service behavior. Current metrics are useful evidence but are not the scheduler's placement ledger."
+        }
+      ],
+      "misconceptions": [
+        "A CPU request is a hard maximum.",
+        "A quota rejection creates a Pending Pod that the scheduler will eventually place.",
+        "Changing a LimitRange immediately changes every existing container's resource settings."
+      ],
+      "questions": [
+        {
+          "prompt": "Deployment {{name}} needs a new Pod, but its namespace CPU quota is exhausted. Predict where to look if no new Pod object appears.",
+          "answer": "Inspect the Deployment's ReplicaSet events and ResourceQuota usage in {{namespace}} for admission rejection.",
+          "explanation": "The Pod must be admitted before it can enter scheduling. No scheduler placement decision exists for a rejected Pod creation."
+        },
+        {
+          "prompt": "Teach back the likely difference between a CPU-limited worker slowing down and a memory-limited worker terminating.",
+          "answer": "CPU excess is usually handled by throttling, whereas memory pressure against a limit can result in an OOM kill. Verify the actual metrics and termination state.",
+          "explanation": "CPU is time-shareable; memory-limit enforcement can require reclaiming a process's allocation through termination."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/", "claim": "Requests, scheduling, resource units, defaulting, CPU throttling, and reactive memory enforcement."},
+        {"url": "https://kubernetes.io/docs/concepts/policy/resource-quotas/", "claim": "Namespace aggregate limits, declaration requirements, and admission rejection on quota violation."},
+        {"url": "https://kubernetes.io/docs/concepts/policy/limit-range/", "claim": "Defaulting and bounds at admission do not retroactively rewrite existing Pods."}
+      ]
+    },
+    {
+      "id": "configmaps-and-settings",
+      "title": "Inject configuration and predict when it refreshes",
+      "domain": "configuration",
+      "prerequisites": ["workload-reconciliation", "volumes-and-claims"],
+      "objectives": [
+        "Choose ConfigMap environment variables, individual keys, or mounted files.",
+        "Predict refresh behavior for environment, projected volumes, and subPath.",
+        "Trace missing configuration without rebuilding the image unnecessarily."
+      ],
+      "sections": [
+        {
+          "title": "Configuration is a namespaced input",
+          "body": "A ConfigMap stores non-confidential key/value configuration separately from the image, with data for text and binaryData for encoded binary values. Its total data size is limited to 1 MiB. A Pod can select a key with configMapKeyRef, import keys using envFrom, or mount keys as files through a volume. Normal Pod references resolve within the Pod's namespace. Use an explicit key when an application needs a particular contract, and mark references optional only when absence is genuinely safe. The mounted file path or environment variable name must match what the process actually reads."
+        },
+        {
+          "title": "Delivery method determines refresh semantics",
+          "body": "Environment variables are established when the container starts and do not change merely because the source ConfigMap is edited. ConfigMap volume projections are eventually refreshed through kubelet synchronization and caching, but the application must reread the file to observe the new value. A subPath mount does not receive these ConfigMap updates. An immutable ConfigMap requires replacement rather than editing its data. A mounted volume can also hide image files already present at the mount path, so prefer a deliberate directory layout rather than unexpectedly covering the application's packaged configuration."
+        },
+        {
+          "title": "Make configuration changes observable and reproducible",
+          "body": "Inspect the ConfigMap, the controller's reference, and the effective process input separately. A correct ConfigMap with the wrong key reference is still a broken application. Changing only a ConfigMap does not change a Deployment's Pod template, so it does not inherently create a rollout. For environment-driven settings, use a deliberate rollout or a generated versioned reference and verify new Pods. Avoid putting confidential values in ConfigMaps or treating an optional missing key as a harmless universal fix. A successful restart proves only that the process restarted, not that it consumed the intended setting."
+        }
+      ],
+      "misconceptions": [
+        "Editing a ConfigMap immediately changes environment variables in running containers.",
+        "Projected files update instantly and force every application to reload.",
+        "A subPath-mounted ConfigMap file refreshes like a normal ConfigMap directory projection."
+      ],
+      "questions": [
+        {
+          "prompt": "ConfigMap {{name}} in {{namespace}} changes MODE from old to new. One container uses envFrom and another reads a normal volume projection. Predict what each can observe.",
+          "answer": "The running environment-based container keeps old until restart. The projected file eventually changes to new, but its application must reread it.",
+          "explanation": "Container environment initialization and kubelet-managed file projection have different update lifecycles."
+        },
+        {
+          "prompt": "Teach back why changing a ConfigMap might not create a new revision of Deployment {{name}}.",
+          "answer": "The Deployment controller watches its Pod template for rollout changes. Editing a separately named ConfigMap leaves that template unchanged.",
+          "explanation": "An explicit restart or changed generated reference can create a new template; arbitrary external configuration updates do not inherently do so."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/configuration/configmap/", "claim": "ConfigMap scope, size, consumption, eventual volume updates, unchanged environments, subPath, and immutability."},
+        {"url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/", "claim": "Practical key, environment, and mounted-file configuration patterns."}
+      ]
+    },
+    {
+      "id": "secret-consumption",
+      "title": "Consume Secrets without confusing encoding with protection",
+      "domain": "configuration",
+      "prerequisites": ["configmaps-and-settings"],
+      "objectives": [
+        "Create and consume Opaque, registry, and TLS Secrets appropriately.",
+        "Explain the limits of base64, API access, and default storage protection.",
+        "Plan credential refresh without assuming every process reloads automatically."
+      ],
+      "sections": [
+        {
+          "title": "A Secret is sensitive API data",
+          "body": "Secret data values are base64 encoded for representation; this is reversible encoding, not encryption. stringData accepts cleartext input that the API converts into data. Kubernetes does not enable encryption at rest for Secrets by default, so storage encryption and appropriate access controls are separate administrative requirements. Opaque is a general type, kubernetes.io/dockerconfigjson holds registry credentials, and kubernetes.io/tls has required certificate and private-key fields. Use only disposable fake credentials in these drills. Real literals, terminal output, shell history, manifests, and logs can expose a value. Even kubectl describe secret can print the token of a kubernetes.io/service-account-token Secret; it is not a generally payload-free inspection method."
+        },
+        {
+          "title": "Reference only the credentials a workload needs",
+          "body": "A container can consume specific keys through secretKeyRef, import keys with envFrom, or read mounted Secret files. imagePullSecrets supply registry access to the kubelet's pull flow rather than becoming arbitrary application environment variables. Normal Secret references are namespaced. Limit which containers receive each Secret, and prefer application interfaces that do not accidentally print credentials. Permission to create Pods can indirectly expose Secrets in that namespace by mounting them, even without an obvious Secret-read grant, so workload-creation permissions also belong in the access review."
+        },
+        {
+          "title": "Rotation requires both delivery and application uptake",
+          "body": "Secret volume projections normally refresh eventually, while subPath mounts do not receive updates and already running environment variables stay unchanged. An application may cache a credential even after a mounted file changes. Rotate in a sequence that preserves service: allow compatible old and new credentials when the external system supports it, update the Secret, reload or replace consumers, and verify successful authentication before revoking the old credential. Readiness and error logs can reveal a broken rotation, but avoid logging the credential itself. Deleting a Secret is not a complete revocation strategy for values already copied into processes."
+        }
+      ],
+      "misconceptions": [
+        "Base64 data is encrypted and therefore safe to commit.",
+        "Anyone unable to get Secrets is necessarily unable to obtain their contents.",
+        "Updating a Secret always refreshes a running application's environment."
+      ],
+      "questions": [
+        {
+          "prompt": "Secret {{name}} contains a rotated password, but a container using secretKeyRef still authenticates with the old password. Predict why.",
+          "answer": "Its environment was set when the container started. Replace or restart the consumer through its controller and verify the external authentication result.",
+          "explanation": "Updating the source API object does not mutate an existing process's environment or erase application-side credential caches."
+        },
+        {
+          "prompt": "Teach back why allowing arbitrary Pod creation in {{namespace}} can undermine a policy intended to protect that namespace's Secrets.",
+          "answer": "A user who can create a Pod may arrange for it to mount or otherwise consume a Secret, indirectly obtaining the value.",
+          "explanation": "API object permissions interact. Protecting only direct get access to Secrets does not address every path to their contents."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/configuration/secret/", "claim": "Secret representation, types, default storage caveats, consumption, update semantics, and indirect access risks."},
+        {"url": "https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/", "claim": "Specific-key environment and volume consumption, including refresh considerations."},
+        {"url": "https://v1-37.docs.kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/", "claim": "Describing a service-account-token Secret can display its token; the official example omits the token and warns about onlookers."}
+      ]
+    },
+    {
+      "id": "identity-and-api-access",
+      "title": "Separate identity, permission, and admission",
+      "domain": "configuration",
+      "prerequisites": ["workload-reconciliation"],
+      "objectives": [
+        "Explain authentication, authorization, and admission as distinct checks.",
+        "Associate Pods with ServiceAccounts and grant minimal namespaced RBAC.",
+        "Use short-lived tokens and authorization checks without assuming they bypass policy."
+      ],
+      "sections": [
+        {
+          "title": "Three gates answer different questions",
+          "body": "Authentication identifies the caller; authorization decides whether that identity may perform the requested API action; admission can default, validate, or reject an otherwise authorized write. Invalid credentials can produce authentication failure, while Forbidden can reflect authorization or a policy such as quota, so read the actual error. kubectl auth can-i asks about authorization, not whether an object will pass every admission check or run successfully. Namespace boundaries scope many resources but do not by themselves provide a complete tenant security boundary. A kubeconfig context selects a cluster, credentials, and optional default namespace; it is not a permission grant."
+        },
+        {
+          "title": "A workload identity needs an explicit permission relationship",
+          "body": "Pods use spec.serviceAccountName, defaulting to the namespace's default ServiceAccount. Creating a ServiceAccount does not grant application-resource permissions. A Role defines allowed verbs on namespaced resources; a RoleBinding grants those permissions to named subjects in its own namespace. A RoleBinding may reference a ClusterRole while still limiting namespaced grants to that binding's namespace. RBAC permissions are additive, without a deny rule that overrides another grant. Prefer the narrow resources and verbs the application needs, and distinguish a resource such as pods from its subresources such as pods/log."
+        },
+        {
+          "title": "Credentials are not the identity object itself",
+          "body": "Modern Pod API access normally uses a projected, time-limited ServiceAccount token that the kubelet rotates. Do not assume creating a ServiceAccount creates a permanent token Secret. Disable automountServiceAccountToken when the application does not need API credentials, considering both Pod and ServiceAccount settings. TokenRequest, exposed by kubectl create token, can issue a bounded credential for an explicit purpose, but token possession still grants only the identity's authorized actions. An impersonated auth can-i check requires the caller to have impersonation permission; inability to impersonate is not evidence that the ServiceAccount itself lacks the requested permission."
+        }
+      ],
+      "misconceptions": [
+        "A newly created ServiceAccount automatically has namespace administrator rights.",
+        "A successful auth can-i guarantees quota and admission acceptance.",
+        "A RoleBinding referencing a ClusterRole automatically grants its permissions cluster-wide."
+      ],
+      "questions": [
+        {
+          "prompt": "auth can-i reports yes for creating Pods, but creation in {{namespace}} fails with exceeded quota. Teach back why these results are compatible.",
+          "answer": "Authorization permits the action, but admission rejects the particular request because namespace quota would be exceeded.",
+          "explanation": "Authorization and admission are separate stages. A permission check is not a simulation of every constraint on an object."
+        },
+        {
+          "prompt": "ServiceAccount {{name}} exists and its Pod receives a token, but listing ConfigMaps is forbidden. Predict the missing relationship.",
+          "answer": "It needs an appropriate authorization grant, such as a Role allowing ConfigMap list and a RoleBinding to that ServiceAccount in {{namespace}}.",
+          "explanation": "A valid credential proves identity; RBAC determines what that identity may do."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/security/controlling-access/", "claim": "API authentication, authorization, and admission are distinct processing stages."},
+        {"url": "https://kubernetes.io/docs/concepts/security/service-accounts/", "claim": "Namespaced workload identities, default permissions, short-lived credentials, and least privilege."},
+        {"url": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/", "claim": "Roles, bindings, namespaced ClusterRole binding effects, additive grants, and subresources."},
+        {"url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/", "claim": "serviceAccountName, token projection, automount control, and TokenRequest usage."}
+      ]
+    },
+    {
+      "id": "workload-security",
+      "title": "Constrain Linux processes without breaking the application",
+      "domain": "configuration",
+      "prerequisites": ["identity-and-api-access", "volumes-and-claims"],
+      "objectives": [
+        "Apply Pod-level and container-level security contexts deliberately.",
+        "Relate non-root users, capabilities, seccomp, and writable paths to runtime behavior.",
+        "Distinguish Linux process restrictions from API permissions and admission policy."
+      ],
+      "sections": [
+        {
+          "title": "API identity and operating-system identity are different",
+          "body": "A ServiceAccount governs API identity, whereas runAsUser, runAsGroup, and runAsNonRoot constrain the process inside a container. Container settings override overlapping Pod-level settings, but not every securityContext field is valid at both levels. runAsNonRoot is an enforcement check, not a magic conversion of an image designed to run as root. An image may require explicit numeric user settings, file ownership changes, or writable runtime directories. fsGroup can help supported volume ownership and group access, but behavior depends on the volume and CSI implementation; diagnose permissions instead of blindly using a permissive user."
+        },
+        {
+          "title": "Reduce independent privilege paths",
+          "body": "At container scope, allowPrivilegeEscalation false prevents a process from gaining additional privilege through mechanisms such as setuid. Drop unnecessary Linux capabilities, often beginning with ALL and adding back only a demonstrated requirement. A RuntimeDefault seccomp profile constrains syscalls using the runtime's default profile. readOnlyRootFilesystem prevents writes to the image filesystem but does not make mounted writable volumes read-only. Applications that write caches, PID files, or temporary files need deliberate writable mounts. privileged true is not a reasonable generic repair for a denied syscall or filesystem error."
+        },
+        {
+          "title": "Admission acceptance and runtime compatibility both matter",
+          "body": "Pod Security Admission can enforce, warn about, or audit Pod Security Standards according to namespace policy; the modes have different consequences. A manifest can be rejected before any Pod runs, or accepted and then fail when its process cannot bind, write, or access a volume. Inspect the rejection text, container events, and application logs to identify which boundary blocked it. Choose settings supported by the selected operating system and runtime; Linux capabilities are not a portable Windows security mechanism. Validate representative application behavior after hardening, rather than declaring success because the manifest contains reassuring security fields."
+        }
+      ],
+      "misconceptions": [
+        "Changing the ServiceAccount changes the Linux UID of the process.",
+        "runAsNonRoot rewrites a root-only image so that it works automatically.",
+        "A read-only root filesystem makes every mounted volume read-only."
+      ],
+      "questions": [
+        {
+          "prompt": "Deployment {{name}} becomes readOnlyRootFilesystem and its process fails while writing /tmp/cache. Predict a focused repair that preserves the restriction.",
+          "answer": "If that write is required, mount an appropriately scoped writable volume such as emptyDir at the intended writable path and verify ownership and application behavior.",
+          "explanation": "A writable mount can provide necessary scratch space without making the whole image filesystem writable again."
+        },
+        {
+          "prompt": "Teach back why a Pod running as UID 1000 can still have excessive Kubernetes API permissions.",
+          "answer": "Linux UID and ServiceAccount authorization are separate. A non-root process can still use an overprivileged mounted API credential.",
+          "explanation": "Least privilege must be applied at both the container operating-system boundary and the Kubernetes API boundary."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/", "claim": "Security-context scope, UID/GID, fsGroup, privilege escalation, capabilities, seccomp, and root filesystem restrictions."},
+        {"url": "https://kubernetes.io/docs/concepts/security/pod-security-admission/", "claim": "Pod Security Admission enforce, audit, and warn modes."},
+        {"url": "https://kubernetes.io/docs/concepts/security/pod-security-standards/", "claim": "Standardized workload restrictions and operating-system-specific applicability."}
+      ]
+    },
+    {
+      "id": "custom-resources-and-operators",
+      "title": "Discover extension APIs and observe their controllers",
+      "domain": "configuration",
+      "prerequisites": ["api-discovery-and-migration", "identity-and-api-access"],
+      "objectives": [
+        "Distinguish CRDs, custom resources, and operator controllers.",
+        "Discover scope, versions, and schema before creating extension objects.",
+        "Diagnose accepted-but-unreconciled resources and deletion blocked by finalizers."
+      ],
+      "sections": [
+        {
+          "title": "A CRD registers a new API contract",
+          "body": "A CustomResourceDefinition describes a resource's group, names, scope, versions, and schema. The CRD itself is cluster-scoped; its custom resource instances can be namespaced or cluster-scoped according to that definition. Served versions are accepted API endpoints, while the storage version determines the persisted representation. Wait for the definition to become established before creating dependent instances, then use api-resources and explain to discover the actual API rather than guessing a plural or field name. A custom resource that passes schema validation is stored data; creation alone does not deploy an application."
+        },
+        {
+          "title": "An operator adds domain-specific reconciliation",
+          "body": "An operator is a controller that uses Kubernetes APIs, often custom resources, to encode application operations such as provisioning, upgrades, or backup. It watches declared intent and repeatedly reconciles dependent resources. If the controller is missing, unhealthy, outside the resource's watch scope, or missing RBAC, an accepted custom resource may never produce the expected workloads. Inspect its status and conditions when provided, then the controller's Deployment, events, and logs. Manual edits to operator-owned children can be overwritten because the custom resource remains the source of desired state."
+        },
+        {
+          "title": "Extension lifecycle is not ordinary file deletion",
+          "body": "Custom resources can carry finalizers that delay deletion until a controller completes cleanup. A stuck terminating object may therefore indicate a missing or failing operator, external cleanup failure, or lost permission. Inspect deletionTimestamp, finalizers, conditions, and controller evidence before considering any intervention. Removing finalizers blindly can orphan external infrastructure or skip data-safety work. Deleting a CRD removes its API and its stored custom resources, so it is not a harmless way to restart an operator. Treat installation order, supported versions, and cleanup ownership as part of using an extension safely."
+        }
+      ],
+      "misconceptions": [
+        "Installing a CRD also installs the controller that implements its behavior.",
+        "Every custom resource is namespaced because most application resources are.",
+        "Removing all finalizers is a safe universal fix for slow deletion."
+      ],
+      "questions": [
+        {
+          "prompt": "A custom resource {{name}} is accepted in {{namespace}} but no child Deployment appears. Predict why successful API creation is insufficient evidence of operator health.",
+          "answer": "Schema validation and storage can succeed even when the operator is absent, unhealthy, lacks permission, or does not watch {{namespace}}.",
+          "explanation": "The API extension and its reconciliation controller are separate components with separate failure modes."
+        },
+        {
+          "prompt": "Teach back why deleting a CRD to repair one stuck custom resource is a disproportionately risky action.",
+          "answer": "It removes the extension API and its stored resource instances, potentially affecting all users and skipping intended cleanup behavior.",
+          "explanation": "Diagnose the individual object's finalizers and controller first; the definition is a cluster-wide API contract, not one application's restart button."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/", "claim": "Custom resources store structured data; custom controllers supply declarative behavior."},
+        {"url": "https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/", "claim": "CRD scope, names, schemas, served/storage versions, establishment, and deletion consequences."},
+        {"url": "https://kubernetes.io/docs/concepts/extend-kubernetes/operator/", "claim": "Operators reconcile application-specific intent using Kubernetes APIs and custom resources."},
+        {"url": "https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/", "claim": "Finalizers delay deletion pending controller cleanup and should not be removed without understanding their purpose."}
+      ]
+    },
+    {
+      "id": "services-and-dns",
+      "title": "Trace Service traffic from DNS to a listening process",
+      "domain": "networking",
+      "prerequisites": ["workload-reconciliation", "probes-and-lifecycle"],
+      "objectives": [
+        "Explain Service types, selectors, ports, EndpointSlices, and DNS.",
+        "Diagnose selector, readiness, target-port, and application-listener failures separately.",
+        "Use in-cluster tests without mistaking port-forwarding for full routing validation."
+      ],
+      "sections": [
+        {
+          "title": "A stable name fronts a changing backend set",
+          "body": "A normal ClusterIP Service provides a stable virtual IP and DNS name while its selected Pods can change. Selectors match Pod labels within the Service's namespace; EndpointSlices represent the resulting endpoints and readiness conditions. Service port is the client-facing port, while targetPort points to a number or named container port on the backend. Declaring containerPort does not start a listener or expose a Service. A process bound only to loopback may be reachable inside its Pod but not through the Pod IP that Service traffic targets."
+        },
+        {
+          "title": "Discovery and exposure are separate mechanisms",
+          "body": "ClusterIP serves an internal virtual address; NodePort exposes a port on nodes, subject to network reachability; LoadBalancer requests an external load-balancer integration whose provisioning depends on the environment. A headless Service uses clusterIP None and exposes endpoint addresses through DNS instead of a normal virtual IP. A short Service name resolves relative to a client's namespace; service.namespace.svc plus the configured cluster domain avoids ambiguity across namespaces. The common cluster domain is cluster.local, but it is configurable. DNS resolution can succeed even when a Service has no ready backends."
+        },
+        {
+          "title": "Test each link rather than changing them all",
+          "body": "Compare the Service selector with actual Pod labels, then inspect EndpointSlices and readiness. Verify targetPort against the real listening address and port, then test from a suitable client Pod. Separate name resolution, Pod-IP reachability, Service routing, and application response. Egress or ingress policy can block a correctly selected backend, and DNS itself may be blocked. kubectl port-forward uses an API-assisted path to a chosen Pod and can be useful for inspection, but success does not prove that in-cluster Service routing, DNS, NetworkPolicy, or an external ingress path works. Preserve security constraints while locating the failed link."
+        }
+      ],
+      "misconceptions": [
+        "Matching Service and Deployment names automatically connects them.",
+        "A containerPort declaration makes the process listen on that port.",
+        "Successful DNS resolution or port-forwarding proves the ordinary Service path works."
+      ],
+      "questions": [
+        {
+          "prompt": "Service {{name}} in {{namespace}} resolves in DNS but its EndpointSlices contain no ready backend. Predict why an HTTP request can still fail.",
+          "answer": "DNS identifies the Service independently of having usable backends. Inspect selector matching, Pod existence, and readiness before blaming name resolution.",
+          "explanation": "Discovery, endpoint eligibility, routing, and application response are distinct stages."
+        },
+        {
+          "prompt": "Teach back the difference between port 80, targetPort 8080, and an application listening only on 127.0.0.1:8080.",
+          "answer": "Clients address Service port 80, routing targets the backend Pod IP on 8080, and a loopback-only listener does not accept that Pod-IP traffic.",
+          "explanation": "A correct port mapping cannot compensate for a process listening on the wrong address."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/service/", "claim": "Service selectors, port mapping, types, headless behavior, and EndpointSlices."},
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/", "claim": "Namespaced DNS lookup, Service records, and configurable cluster domains."},
+        {"url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/", "claim": "Layered Service diagnosis using selectors, endpoints, ports, and application connectivity."},
+        {"url": "https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/", "claim": "Port-forwarding selects a Pod through an API-assisted connection rather than exercising the ordinary Service dataplane."}
+      ]
+    },
+    {
+      "id": "ingress-routing",
+      "title": "Expose HTTP deliberately with Ingress",
+      "domain": "networking",
+      "prerequisites": ["services-and-dns", "secret-consumption"],
+      "objectives": [
+        "Relate Ingress rules, IngressClass, the controller, Services, and external DNS.",
+        "Predict host and path matching with Exact and Prefix semantics.",
+        "Trace TLS and backend failures without assuming portable annotations."
+      ],
+      "sections": [
+        {
+          "title": "An API object needs an implementation",
+          "body": "An Ingress declares HTTP and HTTPS routing rules; an Ingress controller implements them. Creating only the object does not install a controller, allocate a universally reachable address, or configure external DNS. ingressClassName selects the intended IngressClass and implementation; check available classes and controller state rather than guessing an annotation. A Service backend references a same-namespace Service and its Service port, not a Pod targetPort. The separate backend.resource ObjectRef references another same-namespace resource when supported by the implementation; it cannot be specified together with backend.service. The Ingress API is frozen and Gateway API is recommended for new capabilities, but Ingress remains in the CKAD objectives."
+        },
+        {
+          "title": "Host, path, and protocol each affect matching",
+          "body": "networking.k8s.io/v1 paths require pathType. Exact matches a case-sensitive path exactly; Prefix matches path elements, so /tea matches /tea and /tea/orders but not /teapot. Longer matching paths take precedence, with Exact preferred when otherwise tied. ImplementationSpecific delegates semantics to the controller and is not a portable promise of regex support. A client must send the intended host name; requesting only the controller's IP may hit a default route instead. TLS certificate selection also depends on the requested server name, so verify DNS, Host, and TLS hostname behavior separately."
+        },
+        {
+          "title": "TLS termination does not repair the backend",
+          "body": "TLS configuration references a Secret in the same namespace. For this standard TLS configuration, the Secret must contain tls.crt for the certificate and tls.key for the private key, and the certificate's hostnames must cover the requested names. Standard Ingress TLS describes edge termination; encrypted traffic from the controller to the backend requires implementation-specific support and configuration. If access fails, inspect Ingress events and class, controller logs, host/path rules, referenced Service port, EndpointSlices, and Pod readiness. An external 404 may indicate a route mismatch rather than a dead application; a backend failure can arise after a valid route match. Interpret status codes with the selected controller rather than assuming identical behavior."
+        }
+      ],
+      "misconceptions": [
+        "Creating an Ingress installs its controller and external DNS record.",
+        "Prefix /tea also matches /teapot.",
+        "An Ingress TLS Secret automatically encrypts every hop to the application."
+      ],
+      "questions": [
+        {
+          "prompt": "Ingress {{name}} has host app.example.test and Prefix path /tea. Predict whether requests to /tea/orders and /teapot match that path rule.",
+          "answer": "/tea/orders matches; /teapot does not, assuming the host also matches.",
+          "explanation": "Standard Prefix matching is based on slash-separated path elements, not an arbitrary string prefix."
+        },
+        {
+          "prompt": "Teach back why a correct Ingress manifest in {{namespace}} can have no external effect at all.",
+          "answer": "No matching controller may be installed or watching its class, and external addressing or DNS may be absent. The API object alone does not implement routing.",
+          "explanation": "Ingress is a declarative contract whose data-plane behavior comes from a separately deployed implementation."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/ingress/", "claim": "Controller and class requirements, mutually exclusive Service and Resource backends, Service port scope, path matching, required TLS Secret keys, edge termination, and frozen API status."},
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/", "claim": "Ingress controllers are separately selected and deployed implementations."},
+        {"url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/", "claim": "kubectl ingress generation supports class selection, rules, TLS, and Prefix path generation."}
+      ]
+    },
+    {
+      "id": "network-policies",
+      "title": "Predict allowed flows from NetworkPolicy selectors",
+      "domain": "networking",
+      "prerequisites": ["services-and-dns"],
+      "objectives": [
+        "Explain directional isolation and additive allow rules.",
+        "Distinguish AND within a peer from OR across peer entries.",
+        "Preserve DNS and test both allowed and denied flows with an enforcing plugin."
+      ],
+      "sections": [
+        {
+          "title": "Policies restrict selected Pods in a direction",
+          "body": "A NetworkPolicy is namespaced, and spec.podSelector chooses Pods in that namespace. A direction is non-isolated until a policy selects the Pod for that direction through policyTypes. For traffic subject to standard NetworkPolicy filtering, applicable allow rules combine as a union, not an ordered firewall list. Standard NetworkPolicy cannot block a Pod's access to itself and permits traffic to and from its hosting node: deny-all is not complete isolation from that node. hostNetwork policy behavior is implementation-dependent; do not assume ordinary Pod-network filtering. For filtered Pod-to-Pod connections, source egress and destination ingress must each permit traffic when isolated. Replies to allowed connections are implicitly permitted. An enforcing plugin is required; API acceptance does not prove enforcement, and other infrastructure can still restrict traffic."
+        },
+        {
+          "title": "Small YAML differences change the peer set",
+          "body": "A peer containing both namespaceSelector and podSelector selects matching Pods in matching namespaces: both conditions apply. Two separate peers are alternatives, so either can match. A peer with only podSelector matches Pods in the policy's own namespace. A namespaceSelector with an empty selector matches all namespaces; a policy-level empty podSelector selects every Pod in that policy's namespace. With explicit Ingress policy type, ingress: [] allows no ingress under that policy, while ingress containing an empty rule permits all ingress. A deny-all policy does not override allowances from another applicable policy."
+        },
+        {
+          "title": "Test useful connectivity, not just object existence",
+          "body": "Begin with required flows, selectors, protocols, and ports, then test an allowed client and an intentionally denied one. Default-deny egress commonly breaks DNS; allow the actual DNS path, often UDP and TCP 53 to cluster DNS, while accounting for NodeLocal DNS or other environment-specific addressing. Standard NetworkPolicy does not express HTTP paths, ServiceAccount identity, or arbitrary DNS-name rules. Service translation and ipBlock behavior can depend on implementation, so verify the chosen CNI rather than assuming a packet's pre- or post-translation address. Inspect labels, policy types, both traffic directions, and actual application responses before broadening access."
+        }
+      ],
+      "misconceptions": [
+        "The last NetworkPolicy wins.",
+        "A deny-all policy overrides every separate allow policy.",
+        "A stored NetworkPolicy proves the network plugin enforces it."
+      ],
+      "questions": [
+        {
+          "prompt": "A peer allows namespaceSelector team=training and podSelector role=client in the same list item. Predict whether any Pod in a training namespace qualifies.",
+          "answer": "No. The source must have role=client and be in a namespace labeled team=training.",
+          "explanation": "Selectors within one peer are intersected. Separate peer list entries would instead provide alternative allowed sets."
+        },
+        {
+          "prompt": "Pod {{name}} can reach a backend by IP but cannot resolve its Service name after egress isolation. Teach back the next targeted check.",
+          "answer": "Inspect whether its policies permit the actual DNS resolver path, including the needed UDP/TCP ports and any node-local DNS implementation.",
+          "explanation": "A working backend path does not imply the separate DNS dependency is allowed. Broadly allowing all egress would hide rather than diagnose the missing flow."
+        }
+      ],
+      "references": [
+        {"url": "https://kubernetes.io/docs/concepts/services-networking/network-policies/", "claim": "Enforcement prerequisites, additive directional rules, selector logic, same-Pod and hosting-node exceptions, implementation-dependent hostNetwork behavior, DNS considerations, and API limitations."},
+        {"url": "https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/", "claim": "Practical label-based allow policies and connectivity tests."}
+      ]
+    }
+  ],
+  "drills": [
+    {
+      "id": "run-one-pod",
+      "title": "Start a disposable application Pod",
+      "domain": "design",
+      "lesson": "images-and-builds",
+      "prompt": "In the current lab context, create a bare Pod named {{name}} in existing namespace {{namespace}} using image {{image}}. Explicitly request restart policy Never; do not attach.",
+      "command": "kubectl run {{name}} --image={{image}} --restart=Never -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the imperative Pod generator rather than a Deployment generator.", "Specify the image and the Pod restart policy explicitly."],
+      "explanation": "run creates a Pod, not a Deployment. Never prevents container restart after termination, but it does not make the server process finite or add a replacement controller.",
+      "seconds": 90
+    },
+    {
+      "id": "preview-pod-yaml",
+      "title": "Generate a Pod manifest without mutation",
+      "domain": "design",
+      "lesson": "images-and-builds",
+      "prompt": "Print YAML for a Pod named {{name}} in {{namespace}} using {{image}} and restart policy Never. Use client-side dry-run and do not create the Pod or write a file.",
+      "command": "kubectl run {{name}} --image={{image}} --restart=Never -n {{namespace}} --dry-run=client -o yaml",
+      "alternatives": [],
+      "hints": ["Reuse the Pod generator but change execution to a client dry-run.", "Choose YAML with the output flag; no shell redirection is needed."],
+      "explanation": "Client-side generation gives an editable starting shape without persistence. It is not proof of server admission, image availability, or successful execution.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-image-id",
+      "title": "Read the artifact identity that actually ran",
+      "domain": "design",
+      "lesson": "images-and-builds",
+      "prompt": "Pod {{name}} in {{namespace}} has exactly one started container. Print only that container's observed imageID using JSONPath, not the image tag from spec.",
+      "command": "kubectl get pod {{name}} -n {{namespace}} -o 'jsonpath={.status.containerStatuses[0].imageID}'",
+      "alternatives": [],
+      "hints": ["The observed runtime identity is in status.containerStatuses.", "Select the first container status and its imageID field."],
+      "explanation": "spec.image records the requested reference; status imageID reports the runtime's resolved image identity and is more useful when tags may have moved.",
+      "seconds": 90
+    },
+    {
+      "id": "create-two-replica-deployment",
+      "title": "Create a controller for interchangeable replicas",
+      "domain": "design",
+      "lesson": "workload-reconciliation",
+      "prompt": "Create Deployment {{name}} in existing namespace {{namespace}} using image {{image}} with two desired replicas.",
+      "command": "kubectl create deployment {{name}} --image={{image}} --replicas=2 -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Choose the resource that owns ReplicaSets for interchangeable server replicas.", "The generator accepts a desired replica count."],
+      "explanation": "A Deployment creates and reconciles managed replicas asynchronously. Successful creation still requires rollout and application verification.",
+      "seconds": 90
+    },
+    {
+      "id": "scale-to-three",
+      "title": "Change intent instead of deleting a child",
+      "domain": "design",
+      "lesson": "workload-reconciliation",
+      "prompt": "Set existing Deployment {{name}} in {{namespace}} to three desired replicas without changing its Pod template.",
+      "command": "kubectl scale deployment/{{name}} --replicas=3 -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Modify the controller's desired replica count.", "Use scale rather than repeatedly creating or deleting Pods."],
+      "explanation": "Scaling changes desired quantity without changing the Pod template or inherently creating a new rollout revision.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-init-schema",
+      "title": "Discover init-container fields",
+      "domain": "design",
+      "lesson": "multi-container-pods",
+      "prompt": "Use kubectl explain to inspect the core v1 schema for Pod spec.initContainers before authoring an init container for {{name}}.",
+      "command": "kubectl explain pod.spec.initContainers --api-version=v1",
+      "alternatives": [],
+      "hints": ["Use schema discovery, not get on a running resource.", "Address the nested field with dot notation and select API version v1."],
+      "explanation": "Schema discovery helps distinguish the initContainers field from ordinary app containers and reveals what the selected API supports.",
+      "seconds": 90
+    },
+    {
+      "id": "logs-init",
+      "title": "Read the process blocking initialization",
+      "domain": "design",
+      "lesson": "multi-container-pods",
+      "prompt": "Pod {{name}} in {{namespace}} is stuck initializing. Read current logs specifically from its init container named prepare.",
+      "command": "kubectl logs {{name}} -c prepare -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Log selection is per container even when the Pod has not started its app.", "Select prepare with the container flag."],
+      "explanation": "An init failure precedes app execution, so the main container may have no useful logs. The named init process is the relevant source of evidence.",
+      "seconds": 90
+    },
+    {
+      "id": "create-check-job",
+      "title": "Run a finite image check as a Job",
+      "domain": "design",
+      "lesson": "jobs-and-cronjobs",
+      "prompt": "Create Job {{name}} in {{namespace}} using {{image}}. Override startup with the finite command nginx -t so successful work exits instead of serving forever.",
+      "command": "kubectl create job {{name}} --image={{image}} -n {{namespace}} -- nginx -t",
+      "alternatives": [],
+      "hints": ["A Job tracks completion, but its process must actually finish.", "Place the container command after the -- separator."],
+      "explanation": "nginx -t validates configuration and exits in the supplied NGINX image. A normal foreground web server would keep the Job active rather than complete it.",
+      "seconds": 90
+    },
+    {
+      "id": "schedule-check-cronjob",
+      "title": "Schedule finite work every five minutes",
+      "domain": "design",
+      "lesson": "jobs-and-cronjobs",
+      "prompt": "Create CronJob {{name}} in {{namespace}} using {{image}}, schedule */5 * * * *, restart policy OnFailure, and container command nginx -t. Do not configure a time zone in this command.",
+      "command": "kubectl create cronjob {{name}} --image={{image}} --schedule='*/5 * * * *' --restart=OnFailure -n {{namespace}} -- nginx -t",
+      "alternatives": [],
+      "hints": ["Quote the complete five-field cron expression as one argument.", "Use the CronJob generator and put the finite process command after --."],
+      "explanation": "The CronJob creates Jobs on the schedule. Setting timeZone and concurrencyPolicy would require additional manifest configuration; this command does not imply either is customized.",
+      "seconds": 90
+    },
+    {
+      "id": "manual-job-from-cronjob",
+      "title": "Exercise a schedule's current template now",
+      "domain": "design",
+      "lesson": "jobs-and-cronjobs",
+      "prompt": "CronJob {{name}} already exists in {{namespace}}. Create an immediate Job named {{name}}-manual from its current template without changing its schedule.",
+      "command": "kubectl create job {{name}}-manual --from=cronjob/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["The Job generator can use an existing CronJob as its source.", "Name the new Job separately and specify --from."],
+      "explanation": "A manually created Job tests the current template without waiting for a scheduled run. It is separate work and must not be assumed to provide exactly-once coordination with scheduled Jobs.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-claim",
+      "title": "Locate a claim's binding evidence",
+      "domain": "design",
+      "lesson": "volumes-and-claims",
+      "prompt": "Inspect PVC {{name}} in {{namespace}} with details and events to investigate why it is Pending. Do not delete or modify storage.",
+      "command": "kubectl describe pvc {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Choose the inspection command that includes events.", "The claim is namespaced even though its PV and StorageClass are not."],
+      "explanation": "Claim events can distinguish delayed binding, incompatible storage, and provisioning failure. Pending alone is not a sufficient reason to recreate a claim.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-storageclasses",
+      "title": "Inspect provisioning and reclaim configuration",
+      "domain": "design",
+      "lesson": "volumes-and-claims",
+      "prompt": "Before diagnosing storage for {{name}}, list every StorageClass with its full YAML, including volumeBindingMode and reclaimPolicy. These objects are cluster-scoped.",
+      "command": "kubectl get storageclasses -o yaml",
+      "alternatives": [],
+      "hints": ["StorageClass inventory is not restricted to {{namespace}}.", "Choose YAML so non-table fields remain visible."],
+      "explanation": "Binding mode can make waiting intentional, and reclaim policy can make deletion destructive. Inspect configuration before changing a PVC.",
+      "seconds": 90
+    },
+    {
+      "id": "explain-emptydir",
+      "title": "Find the scratch-volume configuration",
+      "domain": "design",
+      "lesson": "volumes-and-claims",
+      "prompt": "Use core v1 schema help to inspect the emptyDir field under Pod volumes before adding scratch storage to {{name}}.",
+      "command": "kubectl explain pod.spec.volumes.emptyDir --api-version=v1",
+      "alternatives": [],
+      "hints": ["Follow spec to volumes, then the emptyDir volume source.", "This is schema inspection, not creation of a PVC."],
+      "explanation": "emptyDir is Pod-scoped scratch storage, not a persistent claim. Its supported medium and size fields should be understood before selecting memory-backed storage.",
+      "seconds": 90
+    },
+    {
+      "id": "apply-release",
+      "title": "Submit a prepared release manifest",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "The reviewed file release.yaml contains namespaced resources for {{name}} with no conflicting namespace. Apply it in {{namespace}} using declarative apply.",
+      "command": "kubectl apply -f release.yaml -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Submit the file with the declarative command.", "Use -f for a plain manifest, not -k for a kustomization."],
+      "explanation": "Apply submits desired configuration; it does not wait for all reconciliation or prove runtime success. Follow with workload-specific observations.",
+      "seconds": 90
+    },
+    {
+      "id": "update-app-image",
+      "title": "Change a named container in the template",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Set container app in Deployment {{name}} in {{namespace}} to image {{image}}, changing the controller template rather than an individual Pod.",
+      "command": "kubectl set image deployment/{{name}} app={{image}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use set image against the Deployment.", "The assignment names the container, not the Deployment: app=IMAGE."],
+      "explanation": "An actual template image change triggers rollout reconciliation. If the template already contains the same value, this command need not create a new revision.",
+      "seconds": 90
+    },
+    {
+      "id": "wait-rollout",
+      "title": "Observe rollout completion with a deadline",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Watch rollout status for Deployment {{name}} in {{namespace}}, allowing at most 120 seconds for the command to wait.",
+      "command": "kubectl rollout status deployment/{{name}} -n {{namespace}} --timeout=120s",
+      "alternatives": [],
+      "hints": ["The rollout subcommand reports controller-level update progress.", "Set the command's wait timeout explicitly."],
+      "explanation": "The timeout bounds the observer, not the workload's entire lifecycle. A timeout does not itself cancel or roll back the Deployment.",
+      "seconds": 90
+    },
+    {
+      "id": "rollout-history",
+      "title": "Inspect retained template revisions",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Show rollout revision history for Deployment {{name}} in {{namespace}} before deciding whether to undo an update.",
+      "command": "kubectl rollout history deployment/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the Deployment rollout history rather than Helm history.", "This command inspects history and does not change the workload."],
+      "explanation": "The available revisions depend on retained controller history. The numbers identify template revisions, not a universal application or database version.",
+      "seconds": 90
+    },
+    {
+      "id": "undo-rollout",
+      "title": "Restore a retained Deployment template",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Deployment {{name}} in {{namespace}} is not paused and retains revision 2. Roll its Pod template back specifically to revision 2.",
+      "command": "kubectl rollout undo deployment/{{name}} --to-revision=2 -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Request undo against the Deployment.", "Select the exact retained revision with --to-revision."],
+      "explanation": "Undo changes the template through another rollout. It does not reverse external configuration changes, side effects, or database migrations.",
+      "seconds": 90
+    },
+    {
+      "id": "pause-rollout",
+      "title": "Pause further rollout progression",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Pause Deployment {{name}} in {{namespace}} while investigating its current rollout. Do not scale it to zero or delete its Pods.",
+      "command": "kubectl rollout pause deployment/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the rollout operation that records a paused Deployment.", "Pause does not stop every running process or unrelated controller."],
+      "explanation": "Pausing separates investigation from further Deployment rollout progression while existing workloads continue to operate.",
+      "seconds": 90
+    },
+    {
+      "id": "resume-rollout",
+      "title": "Resume the corrected rollout",
+      "domain": "deployment",
+      "lesson": "deployment-rollouts",
+      "prompt": "Deployment {{name}} in {{namespace}} is paused and its intended changes have been reviewed. Resume rollout progression.",
+      "command": "kubectl rollout resume deployment/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the counterpart to rollout pause.", "Target the Deployment rather than an individual ReplicaSet."],
+      "explanation": "Resume lets the Deployment reconcile pending template changes. Verify status and application behavior afterward rather than assuming resumed means healthy.",
+      "seconds": 90
+    },
+    {
+      "id": "switch-green",
+      "title": "Switch a blue/green Service selector",
+      "domain": "deployment",
+      "lesson": "release-strategies",
+      "prompt": "Service {{name}} in {{namespace}} currently selects only app={{name}},track=blue. Green is verified ready. Use a JSON merge patch to set app={{name}},track=green without changing other Service fields.",
+      "command": "kubectl patch service {{name}} --type=merge -p '{\"spec\":{\"selector\":{\"app\":\"{{name}}\",\"track\":\"green\"}}}' -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Patch spec.selector, not Deployment metadata.", "Use --type=merge and preserve the stable app label while changing track."],
+      "explanation": "The patch changes the selected backend set without recreating the Service. Endpoint propagation is asynchronous and existing connections can outlive the selector switch.",
+      "seconds": 90
+    },
+    {
+      "id": "helm-upgrade-install",
+      "title": "Install or upgrade a reviewed local chart",
+      "domain": "deployment",
+      "lesson": "helm-releases",
+      "prompt": "A reviewed chart directory named chart and values.yaml exist. Install or upgrade release {{name}} in existing namespace {{namespace}}, use that values file, wait for readiness, and set Helm's per-operation timeout to 120 seconds.",
+      "command": "helm upgrade --install {{name}} chart -n {{namespace}} -f values.yaml --wait --timeout=120s",
+      "alternatives": [],
+      "hints": ["upgrade has an option to install when the release is missing.", "Provide release, chart, namespace, values, readiness waiting, and a per-operation timeout explicitly."],
+      "explanation": "The command installs or updates the named release. --timeout limits waiting for individual Kubernetes operations; separate hook and readiness phases can make the complete command take longer than 120 seconds. Helm's readiness checks do not replace application-level verification.",
+      "seconds": 90
+    },
+    {
+      "id": "helm-values",
+      "title": "Inspect release values including defaults",
+      "domain": "deployment",
+      "lesson": "helm-releases",
+      "prompt": "Show all computed values, including defaults, for installed Helm release {{name}} in {{namespace}}. Inspect the release rather than only the chart package.",
+      "command": "helm get values {{name}} -n {{namespace}} --all",
+      "alternatives": [],
+      "hints": ["Use get values for an installed release.", "Include the flag that adds computed default values."],
+      "explanation": "This inspects the release's effective values instead of just package defaults. Values can contain sensitive data, so do not assume the output is safe to share.",
+      "seconds": 90
+    },
+    {
+      "id": "helm-rollback",
+      "title": "Recover a specific Helm release revision",
+      "domain": "deployment",
+      "lesson": "helm-releases",
+      "prompt": "Helm release {{name}} in {{namespace}} retains revision 1. Roll back to that Helm revision, wait for readiness, and set Helm's per-operation timeout to 120 seconds.",
+      "command": "helm rollback {{name}} 1 -n {{namespace}} --wait --timeout=120s",
+      "alternatives": [],
+      "hints": ["A Helm revision is not a Deployment revision.", "Place the release name and numeric revision after rollback; --timeout applies per Kubernetes operation, not to total elapsed time."],
+      "explanation": "Rollback uses Helm release history, not Deployment history. --timeout applies to individual Kubernetes operations, such as hook Jobs; the complete rollback, including hooks and readiness waiting, may take longer than 120 seconds. Verify workload and data compatibility: rollback is not an external data restore.",
+      "seconds": 90
+    },
+    {
+      "id": "render-overlay",
+      "title": "Render an environment without submitting it",
+      "domain": "deployment",
+      "lesson": "kustomize-overlays",
+      "prompt": "Directory overlay contains a kustomization.yaml for {{name}}. Print the fully composed manifests using kubectl without applying them or writing a file.",
+      "command": "kubectl kustomize overlay",
+      "alternatives": [],
+      "hints": ["Use kubectl's built-in Kustomize renderer.", "Pass the directory rather than the kustomization.yaml filename."],
+      "explanation": "Rendering reveals the final names, patches, images, and generated references before any API mutation.",
+      "seconds": 90
+    },
+    {
+      "id": "apply-overlay",
+      "title": "Submit the composed environment",
+      "domain": "deployment",
+      "lesson": "kustomize-overlays",
+      "prompt": "Apply the reviewed kustomization in directory overlay for {{name}} to {{namespace}}. Its resources have no conflicting namespace; do not treat the directory as plain YAML files.",
+      "command": "kubectl apply -k overlay -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the directory-oriented Kustomize input flag.", "-k composes the overlay; -f does not perform that composition."],
+      "explanation": "The selected overlay becomes the submitted desired state. Verify its resulting controllers and generated configuration after admission.",
+      "seconds": 90
+    },
+    {
+      "id": "diff-overlay",
+      "title": "Compare a composition with live state",
+      "domain": "deployment",
+      "lesson": "kustomize-overlays",
+      "prompt": "Compare the kustomization in overlay for {{name}} with current resources in {{namespace}} without applying changes. No resources declare a conflicting namespace.",
+      "command": "kubectl diff -k overlay -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use diff instead of apply.", "Keep the Kustomize directory flag so transformations are included."],
+      "explanation": "The comparison helps expose unintended differences before mutation. An exit code indicating differences is distinct from an error generating the diff.",
+      "seconds": 90
+    },
+    {
+      "id": "wait-ready",
+      "title": "Wait for a Pod's routing readiness condition",
+      "domain": "observability",
+      "lesson": "probes-and-lifecycle",
+      "prompt": "Wait up to 60 seconds for the Ready condition on Pod {{name}} in {{namespace}}. Do not substitute a test of only the Running phase.",
+      "command": "kubectl wait --for=condition=Ready pod/{{name}} -n {{namespace}} --timeout=60s",
+      "alternatives": [],
+      "hints": ["Use the Pod condition rather than a phase string.", "Bound the wait explicitly to sixty seconds."],
+      "explanation": "A running Pod may be unready. The wait observes the Ready condition and neither repairs a failing probe nor restarts a container.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-unready",
+      "title": "Read probe and lifecycle events",
+      "domain": "observability",
+      "lesson": "debugging-and-evidence",
+      "prompt": "Inspect Pod {{name}} in {{namespace}} with its conditions, container states, and events to investigate repeated probe failures. Make no changes.",
+      "command": "kubectl describe pod {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Choose the detailed human-readable inspection that includes events.", "Target the individual Pod rather than relying only on a Deployment summary."],
+      "explanation": "State, last termination, and probe events help place the failure in the lifecycle. Describe output is evidence to interpret, not an automatic root-cause diagnosis.",
+      "seconds": 90
+    },
+    {
+      "id": "logs-current",
+      "title": "Bound the current container's evidence",
+      "domain": "observability",
+      "lesson": "debugging-and-evidence",
+      "prompt": "Read logs from container app in Pod {{name}} in {{namespace}}, limited to the last 100 lines and the last five minutes. Do not follow continuously.",
+      "command": "kubectl logs {{name}} -c app -n {{namespace}} --tail=100 --since=5m",
+      "alternatives": [],
+      "hints": ["Select the container and set both line and time bounds.", "Do not add --previous or --follow for this request."],
+      "explanation": "The command narrows current-instance stdout/stderr evidence. It does not read arbitrary application log files or supply historical data absent from the kubelet.",
+      "seconds": 90
+    },
+    {
+      "id": "logs-previous",
+      "title": "Recover the last terminated instance's logs",
+      "domain": "observability",
+      "lesson": "debugging-and-evidence",
+      "prompt": "Container app in Pod {{name}} in {{namespace}} restarted after failing. Request the previous terminated instance's logs from this same Pod.",
+      "command": "kubectl logs {{name}} -c app -n {{namespace}} --previous",
+      "alternatives": [],
+      "hints": ["Keep the Pod and container identities explicit.", "Use the option for the previous container instance, not a Deployment revision."],
+      "explanation": "Previous logs can retain the failing process's final messages. They are not a general archive of deleted Pods.",
+      "seconds": 90
+    },
+    {
+      "id": "pod-usage",
+      "title": "Inspect per-container recent resource use",
+      "domain": "observability",
+      "lesson": "debugging-and-evidence",
+      "prompt": "A working resource metrics API is installed. Show recent CPU and memory usage for every container in Pod {{name}} in {{namespace}}.",
+      "command": "kubectl top pod {{name}} -n {{namespace}} --containers",
+      "alternatives": [],
+      "hints": ["Use top for usage rather than get for requested resources.", "Ask for container-level output rather than only a Pod total."],
+      "explanation": "Recent usage helps identify a hot container, but does not replace request accounting, latency measurements, or historical monitoring.",
+      "seconds": 90
+    },
+    {
+      "id": "ephemeral-ps",
+      "title": "Inspect processes without a shell in the app image",
+      "domain": "observability",
+      "lesson": "debugging-and-evidence",
+      "prompt": "The lab permits ephemeral debugging and runtime process-namespace targeting, and {{image}} provides ps. Add debugger to Pod {{name}} in {{namespace}} using that image, target container app, and explicitly attach to receive ps output without stdin, a TTY, or an interactive shell.",
+      "command": "kubectl debug {{name}} -n {{namespace}} --image={{image}} --container=debugger --target=app --attach=true -- ps",
+      "alternatives": [],
+      "hints": ["Add an ephemeral container rather than executing an absent tool in app.", "Name the debug container, select its process-namespace target, explicitly enable attachment, and pass ps after --."],
+      "explanation": "--attach=true returns the non-interactive ps output; --target selects a process namespace but does not attach stdout. The drill assumes the tool exists in the supplied image. Visibility depends on runtime targeting support, and debugging remains subject to RBAC and admission; it is not a permission bypass.",
+      "seconds": 90
+    },
+    {
+      "id": "discover-resources",
+      "title": "Discover namespaced API resources",
+      "domain": "observability",
+      "lesson": "api-discovery-and-migration",
+      "prompt": "Before applying {{name}}, list the API resources discoverable from the current server, restricted to namespaced kinds. Do not list instances in one namespace.",
+      "command": "kubectl api-resources --namespaced=true",
+      "alternatives": [],
+      "hints": ["Ask discovery about kinds rather than get all, which lists selected instances.", "Filter discovery by namespaced scope."],
+      "explanation": "Discovery identifies supported resource types and their API groups. The namespaced filter describes resource scope, not a selection of objects in {{namespace}}.",
+      "seconds": 90
+    },
+    {
+      "id": "explain-ingress-paths",
+      "title": "Inspect the supported Ingress path schema",
+      "domain": "observability",
+      "lesson": "api-discovery-and-migration",
+      "prompt": "Use kubectl explain on Ingress spec.rules.http.paths with API version networking.k8s.io/v1 before migrating {{name}}.",
+      "command": "kubectl explain ingress.spec.rules.http.paths --api-version=networking.k8s.io/v1",
+      "alternatives": [],
+      "hints": ["Nested schema paths use field names without array indices.", "Select the stable Ingress API explicitly."],
+      "explanation": "The versioned schema exposes requirements such as pathType and the backend structure; changing apiVersion alone is not a full migration.",
+      "seconds": 90
+    },
+    {
+      "id": "validate-server",
+      "title": "Ask admission without persisting the manifest",
+      "domain": "observability",
+      "lesson": "api-discovery-and-migration",
+      "prompt": "Validate reviewed release.yaml for {{name}} against the server in {{namespace}} using apply with server-side dry-run. Print the resulting YAML and persist nothing; the file has no conflicting namespace.",
+      "command": "kubectl apply -f release.yaml -n {{namespace}} --dry-run=server -o yaml",
+      "alternatives": [],
+      "hints": ["A server dry-run differs from client-only generation.", "Use --dry-run=server and select YAML output."],
+      "explanation": "The request exercises API validation and compatible admission without storing changes. It still cannot prove scheduling, storage mounting, or application startup.",
+      "seconds": 90
+    },
+    {
+      "id": "set-resources",
+      "title": "Give the named application an explicit budget",
+      "domain": "configuration",
+      "lesson": "resource-budgets",
+      "prompt": "For container app in Deployment {{name}} in {{namespace}}, set requests to cpu=100m,memory=64Mi and limits to cpu=500m,memory=128Mi. Leave sibling containers unchanged.",
+      "command": "kubectl set resources deployment/{{name}} -c app --requests=cpu=100m,memory=64Mi --limits=cpu=500m,memory=128Mi -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Modify the controller template with set resources.", "Select app and provide separate request and limit resource lists."],
+      "explanation": "Requests affect placement and quota; CPU and memory limits have different enforcement behavior. The template change requires rollout and runtime verification.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-quota",
+      "title": "Compare namespace usage with hard limits",
+      "domain": "configuration",
+      "lesson": "resource-budgets",
+      "prompt": "Inspect ResourceQuota {{name}} in {{namespace}} with used and hard values to investigate a rejected Pod creation.",
+      "command": "kubectl describe resourcequota {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Quota is namespaced, not node-specific.", "Describe exposes the aggregate used and hard values."],
+      "explanation": "A quota rejection occurs at admission rather than scheduling. Aggregate namespace consumption can block a rollout even while node metrics look quiet.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-limitranges",
+      "title": "Find admission-time resource defaults",
+      "domain": "configuration",
+      "lesson": "resource-budgets",
+      "prompt": "Show every LimitRange in {{namespace}} as YAML before explaining the effective requests and limits on a newly admitted Pod named {{name}}.",
+      "command": "kubectl get limitranges -n {{namespace}} -o yaml",
+      "alternatives": [],
+      "hints": ["Inspect the policy that can default and bound individual resources.", "Request full configuration rather than only the resource names."],
+      "explanation": "LimitRange defaults and validations help explain a Pod's admitted settings. They do not retroactively rewrite existing Pods when the policy changes.",
+      "seconds": 90
+    },
+    {
+      "id": "create-configmap",
+      "title": "Separate a non-secret setting from the image",
+      "domain": "configuration",
+      "lesson": "configmaps-and-settings",
+      "prompt": "Create ConfigMap {{name}} in {{namespace}} with the non-confidential literal key MODE and value practice.",
+      "command": "kubectl create configmap {{name}} --from-literal=MODE=practice -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use a ConfigMap for a non-secret text setting.", "The literal form is KEY=VALUE."],
+      "explanation": "Creating the source object does not inject it into a workload. A Pod must reference the intended key or file in the same namespace.",
+      "seconds": 90
+    },
+    {
+      "id": "inject-configmap-env",
+      "title": "Import configuration into a controller template",
+      "domain": "configuration",
+      "lesson": "configmaps-and-settings",
+      "prompt": "Existing ConfigMap {{name}} has valid environment-variable keys. Use kubectl set env to import its keys into container app of Deployment {{name}} in {{namespace}}; leave sibling containers unchanged.",
+      "command": "kubectl set env deployment/{{name}} -c app --from=configmap/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use set env with a resource source rather than typing each value.", "Select the app container and reference configmap/NAME with --from."],
+      "explanation": "The command updates the Pod template's environment configuration. A later source ConfigMap edit does not mutate an already running process's environment.",
+      "seconds": 90
+    },
+    {
+      "id": "restart-config-consumers",
+      "title": "Roll environment consumers after a configuration change",
+      "domain": "configuration",
+      "lesson": "configmaps-and-settings",
+      "prompt": "A ConfigMap consumed through environment references has changed. Request a rolling restart of Deployment {{name}} in {{namespace}} without deleting individual Pods.",
+      "command": "kubectl rollout restart deployment/{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Ask the controller to replace consumers through its normal rollout mechanism.", "Use rollout restart rather than rollout undo."],
+      "explanation": "New containers read environment references at startup. Verify the resulting rollout and effective setting; initiating a restart alone does not establish correct configuration.",
+      "seconds": 90
+    },
+    {
+      "id": "create-fake-secret",
+      "title": "Create a disposable credential fixture",
+      "domain": "configuration",
+      "lesson": "secret-consumption",
+      "prompt": "For this disposable lab only, create generic Secret {{name}} in {{namespace}} with literal password=practice-only. This is fake data; do not substitute a real credential.",
+      "command": "kubectl create secret generic {{name}} --from-literal=password=practice-only -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the generic Secret generator for an Opaque key/value fixture.", "The literal syntax matches KEY=VALUE; kubectl handles the data encoding."],
+      "explanation": "Base64 representation is not encryption. Real literals can leak through command history or process arguments, so this drill intentionally uses an explicitly fake value.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-secret",
+      "title": "Inspect the disposable Opaque Secret fixture",
+      "domain": "configuration",
+      "lesson": "secret-consumption",
+      "prompt": "Use describe only on the disposable Opaque Secret {{name}} in {{namespace}} created by create-fake-secret, containing password=practice-only and no sensitive annotations. Inspect its type, data-key names, and byte counts; do not substitute another Secret type or a real credential.",
+      "command": "kubectl describe secret {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["This task is restricted to the known fake Opaque fixture, not an arbitrary Secret.", "describe can print tokens for service-account-token Secrets; never use a real token to test that warning."],
+      "explanation": "For this fake Opaque password fixture, describe reports its type, data-key names, and byte counts. It is NOT universally payload-free: describing a kubernetes.io/service-account-token Secret can print the usable token, and annotations or other metadata can also disclose sensitive data. The fixture preconditions are essential.",
+      "seconds": 90
+    },
+    {
+      "id": "create-service-account",
+      "title": "Create a dedicated workload identity",
+      "domain": "configuration",
+      "lesson": "identity-and-api-access",
+      "prompt": "Create ServiceAccount {{name}} in {{namespace}}. Do not grant permissions or generate a token in this command.",
+      "command": "kubectl create serviceaccount {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Identity creation is separate from permission binding.", "ServiceAccounts are namespaced API objects."],
+      "explanation": "Creating the identity does not grant application-resource permissions or automatically produce a legacy permanent token Secret.",
+      "seconds": 90
+    },
+    {
+      "id": "create-reader-role",
+      "title": "Define a narrow namespaced permission set",
+      "domain": "configuration",
+      "lesson": "identity-and-api-access",
+      "prompt": "Create Role {{name}} in {{namespace}} allowing only get and list on ConfigMaps. Do not create a ClusterRole or bind subjects yet.",
+      "command": "kubectl create role {{name}} --verb=get,list --resource=configmaps -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use a namespaced Role.", "Specify a comma-separated verb list and the plural API resource name."],
+      "explanation": "The Role defines permission rules but grants them to no subject until a binding exists. Other existing grants remain additive.",
+      "seconds": 90
+    },
+    {
+      "id": "bind-reader-role",
+      "title": "Connect the role to the workload identity",
+      "domain": "configuration",
+      "lesson": "identity-and-api-access",
+      "prompt": "Role {{name}} and ServiceAccount {{name}} already exist in {{namespace}}. Create RoleBinding {{name}} granting that Role to that ServiceAccount.",
+      "command": "kubectl create rolebinding {{name}} --role={{name}} --serviceaccount={{namespace}}:{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["A binding references a Role and a subject.", "ServiceAccount subject syntax includes its namespace followed by a colon and name."],
+      "explanation": "The binding grants the Role's namespaced permissions to the selected identity. It does not alter the Linux UID of any process.",
+      "seconds": 90
+    },
+    {
+      "id": "check-reader-access",
+      "title": "Ask authorization as a ServiceAccount",
+      "domain": "configuration",
+      "lesson": "identity-and-api-access",
+      "prompt": "Your lab identity is permitted to impersonate this ServiceAccount. Check whether ServiceAccount {{name}} in {{namespace}} can list ConfigMaps in {{namespace}}, without listing the objects.",
+      "command": "kubectl auth can-i list configmaps --as=system:serviceaccount:{{namespace}}:{{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use an authorization query instead of a resource read.", "The ServiceAccount username is system:serviceaccount:NAMESPACE:NAME."],
+      "explanation": "The result evaluates authorization for the impersonated subject. It does not prove that every later object write would pass quota or other admission policies.",
+      "seconds": 90
+    },
+    {
+      "id": "no-privilege-escalation",
+      "title": "Harden one container without replacing its siblings",
+      "domain": "configuration",
+      "lesson": "workload-security",
+      "prompt": "Deployment {{name}} in {{namespace}} has a container named app. Use a strategic merge patch to set only app.securityContext.allowPrivilegeEscalation to false, preserving sibling containers.",
+      "command": "kubectl patch deployment {{name}} --type=strategic -p '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"app\",\"securityContext\":{\"allowPrivilegeEscalation\":false}}]}}}}' -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Patch the Deployment's Pod template, not its own top-level security context.", "For built-in Pod container lists, strategic merge uses container name as the merge key."],
+      "explanation": "The named-container strategic patch preserves siblings while changing the template. Disabling privilege escalation is only one control and does not itself require a non-root UID.",
+      "seconds": 90
+    },
+    {
+      "id": "discover-crds",
+      "title": "Inventory extension API definitions",
+      "domain": "configuration",
+      "lesson": "custom-resources-and-operators",
+      "prompt": "Before using a custom kind for {{name}}, list all installed CustomResourceDefinitions. These definitions are cluster-scoped.",
+      "command": "kubectl get customresourcedefinitions",
+      "alternatives": [],
+      "hints": ["List the definitions, not an assumed custom resource plural.", "No namespace filter is needed for CRDs."],
+      "explanation": "A definition's presence identifies an installed API extension, not proof that its operator is healthy or even installed.",
+      "seconds": 90
+    },
+    {
+      "id": "explain-widget",
+      "title": "Discover a supplied custom resource schema",
+      "domain": "configuration",
+      "lesson": "custom-resources-and-operators",
+      "prompt": "The lab has an established Widget CRD with plural widgets in API training.example.com/v1 and an OpenAPI spec schema. Explain widgets.spec before authoring {{name}}.",
+      "command": "kubectl explain widgets.spec --api-version=training.example.com/v1",
+      "alternatives": [],
+      "hints": ["Use the discovered plural and the exact installed API version.", "explain works with published custom-resource schemas as well as built-in kinds."],
+      "explanation": "Custom fields are defined by the installed extension, not universal Kubernetes semantics. The explicit lab precondition avoids pretending Widget is a built-in resource.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-widget",
+      "title": "Read custom-resource intent and reported progress",
+      "domain": "configuration",
+      "lesson": "custom-resources-and-operators",
+      "prompt": "The lab provides namespaced resource widgets.training.example.com and an instance {{name}} in {{namespace}}. Show that instance's full YAML to inspect spec, status, and finalizers.",
+      "command": "kubectl get widgets.training.example.com {{name}} -n {{namespace}} -o yaml",
+      "alternatives": [],
+      "hints": ["Use the group-qualified plural so resource discovery is unambiguous.", "Request full YAML rather than assuming custom table columns show status."],
+      "explanation": "An accepted spec can coexist with missing reconciliation. Conditions and finalizers, when present, guide investigation of the operator and its cleanup responsibilities.",
+      "seconds": 90
+    },
+    {
+      "id": "expose-app",
+      "title": "Create an internal Service from an existing controller",
+      "domain": "networking",
+      "lesson": "services-and-dns",
+      "prompt": "Deployment {{name}} exists in {{namespace}} and its application listens on the Pod IP at TCP 80. Expose it as ClusterIP Service {{name}} with Service port 80 and targetPort 80.",
+      "command": "kubectl expose deployment {{name}} --name={{name}} --type=ClusterIP --port=80 --target-port=80 -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the expose generator to derive the selector from the Deployment.", "Set both the client-facing port and backend port explicitly."],
+      "explanation": "The Service selects matching Pods and routes to their target port. It neither starts the application listener nor bypasses readiness or network restrictions.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-endpointslices",
+      "title": "Observe the Service's selected endpoint state",
+      "domain": "networking",
+      "lesson": "services-and-dns",
+      "prompt": "Show full YAML for EndpointSlices associated with Service {{name}} in {{namespace}}, filtering by the standard Service-name label.",
+      "command": "kubectl get endpointslices -n {{namespace}} -l kubernetes.io/service-name={{name}} -o yaml",
+      "alternatives": [],
+      "hints": ["Inspect EndpointSlices rather than guessing addresses from Pod names.", "Use the label kubernetes.io/service-name."],
+      "explanation": "Addresses, ports, and readiness conditions reveal which backends the Service controller has published. A DNS record alone does not show this state.",
+      "seconds": 90
+    },
+    {
+      "id": "forward-service",
+      "title": "Open a local diagnostic connection",
+      "domain": "networking",
+      "lesson": "services-and-dns",
+      "prompt": "For a temporary local inspection, forward local port 8080 to port 80 of Service {{name}} in {{namespace}}. Use the default local bind address and do not expose all interfaces.",
+      "command": "kubectl port-forward service/{{name}} 8080:80 -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["The port mapping is LOCAL:REMOTE.", "Target service/NAME and keep the default localhost binding."],
+      "explanation": "kubectl selects a backing Pod and keeps forwarding until interrupted. This API-assisted path is not a full test of ordinary Service routing, DNS, NetworkPolicy, or Ingress.",
+      "seconds": 90
+    },
+    {
+      "id": "query-service-dns",
+      "title": "Test the actual in-cluster resolver path",
+      "domain": "networking",
+      "lesson": "services-and-dns",
+      "prompt": "The lab cluster domain is cluster.local. Running Pod {{name}}-client in {{namespace}} has a container app with nslookup. Execute nslookup for {{name}}.{{namespace}}.svc.cluster.local from that container.",
+      "command": "kubectl exec {{name}}-client -c app -n {{namespace}} -- nslookup {{name}}.{{namespace}}.svc.cluster.local",
+      "alternatives": [],
+      "hints": ["Run the resolver client inside the Pod, not on the workstation.", "Separate kubectl arguments from nslookup with --."],
+      "explanation": "This tests the client's DNS path and the explicit Service name. Resolution success still does not prove that a ready application backend can accept connections.",
+      "seconds": 90
+    },
+    {
+      "id": "create-prefix-ingress",
+      "title": "Generate a class-specific HTTP route",
+      "domain": "networking",
+      "lesson": "ingress-routing",
+      "prompt": "The lab provides IngressClass training and Service {{name}} on port 80 in {{namespace}}. Create Ingress {{name}} routing host app.example.test and Prefix path / to that Service, without TLS.",
+      "command": "kubectl create ingress {{name}} --class=training --rule='app.example.test/*={{name}}:80' -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the ingress generator's --class and --rule options.", "The generator's /* syntax requests Prefix path /; it is not a literal wildcard path sent to the API."],
+      "explanation": "The class must have a matching installed controller. This object does not by itself configure public DNS or prove external reachability.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-ingress",
+      "title": "Inspect route and controller evidence",
+      "domain": "networking",
+      "lesson": "ingress-routing",
+      "prompt": "Inspect Ingress {{name}} in {{namespace}} with its rules, backend references, class, address, and events before changing a failing route.",
+      "command": "kubectl describe ingress {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use detailed inspection with events.", "Separate a rule or class mismatch from backend Pod failure."],
+      "explanation": "Ingress details connect the external rule to a Service backend. Continue through controller logs, Service ports, and endpoints when the route alone does not explain the symptom.",
+      "seconds": 90
+    },
+    {
+      "id": "inspect-policy-yaml",
+      "title": "Read the exact directional isolation rules",
+      "domain": "networking",
+      "lesson": "network-policies",
+      "prompt": "Show NetworkPolicy {{name}} in {{namespace}} as full YAML so you can inspect policyTypes, selectors, peer list structure, and allowed ports.",
+      "command": "kubectl get networkpolicy {{name}} -n {{namespace}} -o yaml",
+      "alternatives": [],
+      "hints": ["Full YAML preserves the difference between combined and separate peers.", "Do not infer the effective policy only from its name."],
+      "explanation": "The exact selector and list structure determines the allowed peer set. Other policies selecting the same Pod add allowances, so one object's YAML is not the whole effective result.",
+      "seconds": 90
+    },
+    {
+      "id": "describe-policy",
+      "title": "Summarize selected Pods and allowed traffic",
+      "domain": "networking",
+      "lesson": "network-policies",
+      "prompt": "Describe NetworkPolicy {{name}} in {{namespace}} to review its selected Pods and ingress/egress rules without mutating it.",
+      "command": "kubectl describe networkpolicy {{name}} -n {{namespace}}",
+      "alternatives": [],
+      "hints": ["Use the human-readable policy inspection command.", "Policy inspection must be paired with actual allowed and denied connectivity tests."],
+      "explanation": "A policy object is desired configuration, not proof of CNI enforcement. Validate both directions, additive policies, and DNS dependencies with appropriate test clients.",
+      "seconds": 90
+    }
+  ]
+}

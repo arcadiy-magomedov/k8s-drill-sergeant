@@ -1,0 +1,23 @@
+# kind >= 0.33, Docker with cgroup v2; node image is pinned in lab.rs.
+# These placeholders are rendered only into the app-owned blueprint cache.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: "192.168.0.0/16"
+  apiServerAddress: "127.0.0.1"
+nodes:
+  - role: control-plane
+    labels:
+      kds.drill-sergeant.io/owner: "{{owner}}"
+    extraMounts:
+      - hostPath: {{owner_path}}
+        containerPath: /etc/kds-owner.json
+        readOnly: true
+  - role: worker
+    labels:
+      kds.drill-sergeant.io/owner: "{{owner}}"
+    extraMounts:
+      - hostPath: {{owner_path}}
+        containerPath: /etc/kds-owner.json
+        readOnly: true

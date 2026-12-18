@@ -1,0 +1,5 @@
+/target/
+/target-linux/
+/.kds/
+/specs/
+*.tmp

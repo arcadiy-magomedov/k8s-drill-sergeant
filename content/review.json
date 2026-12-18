@@ -1,0 +1,295 @@
+{
+  "status": "approved",
+  "content_sha256": "af18c1b9851cf1b3063ce9bd58ea5da2271abb69fa6db20b76e2650d4ca344e9",
+  "reviewed_at": "2026-12-18T11:31:21.4545877Z",
+  "method": "Independent two-pass AI/Copilot adversarial review conducted in a reviewer context separate from the author's; the reviewer spawned no further agents. First pass at 2026-12-18T10:55:13.8508623Z reviewed exact SHA256 26a43b10b67bfaa0dcd2ec16b3a7229806742b630128a8010e9c11d4e51093d1, reading all 21 lessons and all 60 drills, including objectives, sections, misconceptions, questions, reference claims, prompts, commands, alternatives, hints and explanations. It directly fetched all 58 then-authored unique official reference URLs, challenged claims against relevant source passages, checked official CKAD domains/weights and recorded F001-F006 as changes requested. Because current Kubernetes docs identify v1.38, supplementary v1.37 snapshots were checked for critical lifecycle, storage, policy and security claims. This second pass independently inspected the revised affected lessons, references and teach-back questions; reread all 60 drill prompt/command/explanation contracts and the changed drills' complete fields; re-fetched 12 distinct official documentation URLs with additional windows as needed, including v1.37 token/debug/Ingress/NetworkPolicy pages, Helm rollback/upgrade help, all five authored debugging references and an Opaque-Secret describe example. All six corrections are verified, not accepted on the author's report. The revised file has 61 distinct authored source URLs; every one has actually fetched authoritative evidence across these two passes. No official-source fetch was blocked. Prior client-only kubectl v1.36.0 dry-runs verified Job/CronJob/Ingress generation; this pass also checked local debug help, corroborating explicit attachment independently of --target. No cluster request, v1.37 workload execution, image-content inspection, Helm execution, Docker build or app-code review was performed. Approved for reviewed content accuracy at the exact current hash, with all 21 lesson verdicts approved and F001-F006 retained as resolved history. This does not certify runtime behavior, application/catalog-validator integration or complete exam preparation. Existing implementation-practice gaps remain documented in lesson notes and were reported to the parent for the lab author. The newly authored official versioned debugging URL was successfully re-fetched and must not be rewritten merely to satisfy an application host allowlist. Formatting-only publication verification at 2026-12-18T11:31:21.4545877Z: after the parent confirmed CRLF-to-LF normalization, the AI/Copilot reviewer independently read the current exact bytes with strict UTF-8 decoding, verified no BOM, zero CR bytes and 1724 LF bytes, and computed LF SHA256 af18c1b9851cf1b3063ce9bd58ea5da2271abb69fa6db20b76e2650d4ca344e9 for 147703 bytes. Replacing every LF with CRLF entirely in memory reconstructed 149427 bytes with SHA256 c56ec98774570cd2f1eee4d19d509c657cebd83a7a91159fd62255c310560669, exactly matching the previously approved byte identity. Independently parsed JSON from the normalized and reconstructed texts serialized identically, confirming unchanged JSON semantics. The substantive second-pass approval remains the review completed at 2026-12-18T11:03:21.0787667Z; this update only rebinds that approval to the verified LF publication bytes and records its formatting-verification time. The reviewer did not edit authored content. Lesson verdicts, all source evidence and all finding records are retained unchanged; no additional substantive review or documentation fetch is claimed for this formatting-only verification.",
+  "lessons": [
+    {
+      "id": "images-and-builds",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/",
+        "https://kubernetes.io/docs/concepts/containers/images/",
+        "https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/",
+        "https://docs.docker.com/build/concepts/dockerfile/",
+        "https://docs.docker.com/build/building/multi-stage/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_run/"
+      ],
+      "notes": "Reviewed all theory and drills run-one-pod, preview-pod-yaml and inspect-image-id (3/3). Confirmed movable tags versus immutable digests, Always resolving through the registry while reusing cached layers, creation-time pull-policy defaulting, command/args overrides and the distinction between pulling and repeated process termination. The text specifically says shell expansion requires a shell, not that Kubernetes' own $(VAR_NAME) substitution requires one. The run flags and observed status.imageID selection are semantically appropriate. LF curriculum explicitly includes defining/building/modifying images and its weights match this file. Practice gap: the three drills do not actually build, modify or push an image; the theory supplies only a basic build example and multi-stage explanation."
+    },
+    {
+      "id": "workload-reconciliation",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/controllers/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+      ],
+      "notes": "Reviewed all theory and drills create-two-replica-deployment and scale-to-three (2/2). Controller choices, Deployment -> ReplicaSet -> Pod ownership, asynchronous reconciliation, scheduler/kubelet responsibilities, immutable Deployment selectors and template-label matching are sound. Scaling does not inherently create a Pod-template revision, and managed-Pod deletion does not change desired replicas. The caveat that a surviving Pod can restart containers without changing Pod UID avoids a common false inference. No blocking issue found."
+    },
+    {
+      "id": "multi-container-pods",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/pods/",
+        "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/",
+        "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/"
+      ],
+      "notes": "Reviewed all theory and drills inspect-init-schema and logs-init (2/2). Confirmed shared Pod networking but separately mounted filesystems, sequential completion of regular init containers, lack of general app-container startup ordering, and per-container evidence. The v1.37 snapshot explicitly identifies native sidecars as stable since v1.33, implemented as initContainers with restartPolicy Always; startupProbe can gate subsequent init startup, and native sidecars do not prevent Job completion. The older-cluster warning is conservative, not a claim that v1.37 lacks support. Practice gap: neither drill authors or runs an init/shared-volume/native-sidecar configuration."
+    },
+    {
+      "id": "jobs-and-cronjobs",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/controllers/job/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/workloads/controllers/job/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_job/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_cronjob/"
+      ],
+      "notes": "Reviewed all theory and drills create-check-job, schedule-check-cronjob and manual-job-from-cronjob (3/3). Confirmed completions versus parallelism, Never/OnFailure, retry and duration distinctions, possible duplicate starts, CronJob timeZone syntax, Forbid/Replace scope, suspension and future-template semantics. Official v1.37 Job documentation explicitly warns that even a one-completion Never Job can start its program twice. Client-only v1.36 dry-runs produced command [nginx,-t], Job restartPolicy Never, and the requested five-field CronJob schedule with OnFailure. The manual --from operation uses an existing CronJob template. Image pullability and successful nginx execution were not runtime-tested."
+    },
+    {
+      "id": "volumes-and-claims",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/storage/volumes/",
+        "https://kubernetes.io/docs/concepts/storage/persistent-volumes/",
+        "https://kubernetes.io/docs/concepts/storage/storage-classes/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/storage/persistent-volumes/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/configuration/manage-resources-containers/"
+      ],
+      "notes": "Reviewed all theory and drills describe-claim, inspect-storageclasses and explain-emptydir (3/3). Verified Pod-scoped emptyDir versus persistent-storage lifetime, memory-backed emptyDir accounting, claim/consumer namespace matching, cluster-scoped PVs/StorageClasses and expected delayed binding. Read the later v1.37 PV access-mode section: RWO permits multiple Pods on one node; RWOP is single-Pod and requires supported CSI storage. Retain/Delete and dynamic-provisioning default warnings are appropriate; no destructive delete is prescribed. Practice gap: all three drills inspect configuration/schema rather than create a PVC and mount/use storage."
+    },
+    {
+      "id": "deployment-rollouts",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+      ],
+      "notes": "Reviewed all theory and drills apply-release, update-app-image, wait-rollout, rollout-history, undo-rollout, pause-rollout and resume-rollout (7/7). Paginated the v1.37 Deployment documentation to verify template-only revision triggers, surge rounding up, unavailability rounding down, capacity/readiness constraints, paused-rollout behavior, inability to undo while paused, and ProgressDeadlineExceeded not causing automatic rollback. Observer timeout is correctly distinguished from cancellation. Undo restores a retained template, not external ConfigMaps, Secrets or persistent data; same-image updates need not create a revision. No blocking issue found."
+    },
+    {
+      "id": "release-strategies",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://kubernetes.io/docs/concepts/services-networking/service/",
+        "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/"
+      ],
+      "notes": "Reviewed all theory and drill switch-green (1/1). A Service selector change is correctly separated from replica replacement, endpoint propagation is asynchronous, and existing connections can survive switching. The stated precondition that the Service has only app/track selector keys makes the merge patch sufficient; it does not incorrectly promise to remove arbitrary extra selector keys. Endpoint counts are correctly not promised as exact request percentages, and shared-state compatibility/rollback limits are stated. Both blue/green and canary occur in the official curriculum. Practice gap: the single drill switches blue/green; no canary rollout or allowed-request distribution is exercised."
+    },
+    {
+      "id": "helm-releases",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://helm.sh/docs/intro/using_helm/",
+        "https://helm.sh/docs/helm/helm_rollback/",
+        "https://helm.sh/docs/topics/charts/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "notes": "Reviewed all theory and drills helm-upgrade-install, helm-values and helm-rollback (3/3), and independently reread their revised contracts in the second pass. Charts/releases/revisions, values precedence, --all computed values, local rendering versus admission, namespace selection and data-restore limitations remain sound. Re-fetched official upgrade and rollback help: bare --wait is valid and --timeout applies per individual Kubernetes operation. F003 resolved: lesson prose and both relevant drill prompts/hints/explanations now explicitly allow total elapsed time to exceed 120 seconds because hooks/readiness are separate phases; commands intentionally retain --wait --timeout=120s. No Helm executable was available and no Helm operation was run."
+    },
+    {
+      "id": "kustomize-overlays",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/"
+      ],
+      "notes": "Reviewed all theory and drills render-overlay, apply-overlay and diff-overlay (3/3). Confirmed base/overlay composition, kubectl kustomize versus apply -k versus plain -f, patches/transforms, default content-hash suffixes and recognized reference rewriting. Correctly limits automatic rollout claims to changes in the Deployment's template references and does not call generated Secrets encrypted or promise automatic obsolete-object cleanup. Official diff reference explicitly distinguishes exit codes 0, 1 and >1. Commands preserve the stated namespace preconditions. No blocking issue found."
+    },
+    {
+      "id": "probes-and-lifecycle",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/workloads/pods/probes/",
+        "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/workloads/pods/probes/",
+        "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/"
+      ],
+      "notes": "Reviewed all theory and drill wait-ready (1/1). Verified startup gating of liveness/readiness, readiness failure not independently restarting containers, liveness/startup failure respecting restart policy, and Running not implying Ready. HTTP 200-399, TCP connection and exec exit-zero checks are described without claiming full application correctness. Dependency-driven restart storms and publishNotReadyAddresses exceptions are explicitly considered. The wait command observes Ready with a 60-second observer timeout. Important CKAD practice gap: official objectives say implement probes and health checks, but this sole drill only observes readiness and the lesson supplies no complete probe manifest to implement; conceptual explanation is not proof of that practical skill."
+    },
+    {
+      "id": "debugging-and-evidence",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/",
+        "https://kubernetes.io/docs/concepts/cluster-administration/logging/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/",
+        "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/",
+        "https://v1-37.docs.kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/"
+      ],
+      "notes": "Reviewed all theory and drills describe-unready, logs-current, logs-previous, pod-usage and ephemeral-ps (5/5), rereading their contracts in the second pass. Lifecycle-stage diagnosis, previous-instance log scope, metrics dependencies and namespace-support caveats remain sound. F002 resolved: ephemeral-ps now explicitly uses --attach=true without stdin/TTY, distinguishes attachment from --target, and makes ps availability an explicit image precondition. The v1.37 debug reference was successfully re-fetched and local kubectl help independently confirms the attachment default. No process visibility or image contents were runtime-tested. Re-fetched all five authored references successfully. Exact authored URLs are https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/ ; https://kubernetes.io/docs/concepts/cluster-administration/logging/ ; https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/ ; https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/ ; https://v1-37.docs.kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/ . The last is the newly added versioned reference and the only authored host in this lesson other than kubernetes.io: v1-37.docs.kubernetes.io. It is an actual official v1.37 snapshot, not an untrusted replacement source. A strict-host allowlist is a plausible catalog rejection cause, but app validation code was not inspected here; parent should diagnose that separately rather than weakening or rewriting the citation."
+    },
+    {
+      "id": "api-discovery-and-migration",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/reference/using-api/deprecation-guide/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/",
+        "https://kubernetes.io/docs/reference/using-api/api-concepts/"
+      ],
+      "notes": "Reviewed all theory and drills discover-resources, explain-ingress-paths and validate-server (3/3). Directly verified CronJob batch/v1beta1 removal, Ingress service.name/service.port migration and required pathType against the official migration guide. Deprecated versus removed APIs, discovery versus installed CRDs, and shared underlying storage across served versions are accurately distinguished. Paginated API concepts through its dry-run section: compatible admission/validation runs without persistence, but execution is not established. Namespaced discovery, explicit explain API version and server dry-run flags are appropriate. No fabricated claim of successful v1.37 admission or runtime testing."
+    },
+    {
+      "id": "resource-budgets",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/",
+        "https://kubernetes.io/docs/concepts/policy/resource-quotas/",
+        "https://kubernetes.io/docs/concepts/policy/limit-range/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/configuration/manage-resources-containers/"
+      ],
+      "notes": "Reviewed all theory and drills set-resources, describe-quota and inspect-limitranges (3/3). Verified scheduling against effective requests rather than instantaneous metrics, CPU throttling versus reactive memory OOM enforcement, millibyte versus MiB units, and LimitRange defaulting only at admission. Quota rejection before Pod creation is correctly distinguished from an unschedulable Pending Pod. Text treats OOMKilled as evidence to correlate with memory use, limits and node conditions, not proof that every OOM or eviction means a container exceeded its limit; node-pressure eviction is explicitly a different mechanism. The named-container resource command preserves siblings. No blocking issue found."
+    },
+    {
+      "id": "configmaps-and-settings",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/configuration/configmap/",
+        "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/"
+      ],
+      "notes": "Reviewed all theory and drills create-configmap, inject-configmap-env and restart-config-consumers (3/3). Confirmed non-confidential purpose, 1 MiB data bound, namespace/key references, envFrom versus individual refs/files, immutable data and deliberate mount paths. Environment values do not refresh in an already running process; ordinary volume projection is eventually updated, applications must reread, and subPath does not update. Separately editing a ConfigMap does not change a Deployment template; explicit rollout or generated-name changes are needed for environment consumers. Commands select app and leave siblings unchanged. No blocking issue found."
+    },
+    {
+      "id": "secret-consumption",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/configuration/secret/",
+        "https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/configuration/secret/",
+        "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/",
+        "https://v1-37.docs.kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/",
+        "https://kubernetes.io/docs/tasks/configmap-secret/managing-secret-using-kubectl/"
+      ],
+      "notes": "Reviewed all theory and drills create-fake-secret and describe-secret (2/2), independently rereading the revised theory and complete fixture-inspection contract in the second pass. Base64, at-rest protection, indirect access, namespaced references, imagePullSecrets and rotation/update semantics remain sound. F001 resolved: title/prompt/hints/explanation now restrict describe-secret to the known disposable Opaque password fixture with no sensitive annotations, prohibit substituting another type or real credential, and explicitly warn that service-account-token describe output can reveal a usable token. The lesson now repeats that caveat. Fresh official v1.37 ServiceAccount evidence confirms token disclosure, while the newly fetched managing-secret task demonstrates Opaque describe key names and byte counts. Practice gap remains: neither drill consumes a Secret through a workload or exercises rotation; creation/inspection is not complete create-and-consume practice."
+    },
+    {
+      "id": "identity-and-api-access",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/security/controlling-access/",
+        "https://kubernetes.io/docs/concepts/security/service-accounts/",
+        "https://kubernetes.io/docs/reference/access-authn-authz/rbac/",
+        "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/"
+      ],
+      "notes": "Reviewed all theory and drills create-service-account, create-reader-role, bind-reader-role and check-reader-access (4/4). Confirmed authentication -> authorization -> admission separation, can-i not simulating quota/admission, namespaced RoleBindings even when referencing ClusterRoles, additive RBAC and pods/log as a distinct subresource. A ServiceAccount does not itself confer application permissions; modern projected tokens rotate and creating an account does not automatically create a legacy permanent Secret. The explicit impersonation precondition avoids treating lack of impersonation as the ServiceAccount's own authorization failure. Role verbs/resources, subject syntax and impersonated username are appropriate. No blocking issue found."
+    },
+    {
+      "id": "workload-security",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/",
+        "https://kubernetes.io/docs/concepts/security/pod-security-admission/",
+        "https://kubernetes.io/docs/concepts/security/pod-security-standards/",
+        "https://v1-37.docs.kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+      ],
+      "notes": "Reviewed all theory and drill no-privilege-escalation (1/1). UID/GID versus ServiceAccount identity, field scope, runAsNonRoot not converting an image, CSI-dependent fsGroup behavior, capabilities/seccomp and read-only root versus writable mounts are accurate. PSA enforce/audit/warn and admission versus runtime failures are distinguished; its enforce mode applies to resulting Pods, not an assurance that every Deployment dry-run will be rejected. The strategic merge container-name key correctly preserves siblings. Operational caveat checked in v1.37 docs: allowPrivilegeEscalation false is incompatible with privileged or CAP_SYS_ADMIN configurations; this patch is not a universal repair of those configurations. Practical hardening coverage is otherwise limited to one field."
+    },
+    {
+      "id": "custom-resources-and-operators",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/",
+        "https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/",
+        "https://kubernetes.io/docs/concepts/extend-kubernetes/operator/",
+        "https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/"
+      ],
+      "notes": "Reviewed all theory and drills discover-crds, explain-widget and inspect-widget (3/3). Confirmed cluster-scoped definitions versus definition-selected instance scope, served/storage version distinctions, establishment/discovery, schema publication and CRD/controller separation. Creation alone does not demonstrate reconciliation. Group-qualified lookup and explicitly supplied Widget schema preconditions avoid inventing a built-in API. Missing/watch-scope/RBAC-unhealthy operators and finalizer cleanup are sound diagnostic hypotheses; blindly stripping finalizers or deleting a CRD is explicitly discouraged. Storage-version prose is not interpreted as claiming existing objects are automatically rewritten on a version change. No blocking issue found."
+    },
+    {
+      "id": "services-and-dns",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/services-networking/service/",
+        "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/",
+        "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/",
+        "https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/"
+      ],
+      "notes": "Reviewed all theory and drills expose-app, inspect-endpointslices, forward-service and query-service-dns (4/4). Verified namespace-scoped label selection, Service port versus targetPort, EndpointSlices, readiness, listener address, headless DNS and environment-dependent external exposure. containerPort is correctly not called a listener; DNS success is not backend health. Cluster domain is explicitly configurable, and the nslookup drill explicitly assumes cluster.local and installed tools. Port-forward retains localhost binding and correctly does not prove ordinary Service/DNS/NetworkPolicy/Ingress paths. The endpoint label filter is correct. No blocking issue found."
+    },
+    {
+      "id": "ingress-routing",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/services-networking/ingress/",
+        "https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/",
+        "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/services-networking/ingress/"
+      ],
+      "notes": "Reviewed all theory and drills create-prefix-ingress and describe-ingress (2/2), rereading revised sections, teach-back questions and drill contracts in the second pass. Controller/class/DNS requirements, Prefix semantics, frozen status, Service-port targeting and edge-only TLS remain sound; earlier client-only v1.36 generation confirmed Prefix path / and class training. F004 resolved: prose now distinguishes backend.service from implementation-supported same-namespace backend.resource ObjectRefs and explicitly says they are mutually exclusive. F005 resolved: tls.crt/tls.key are now required, with certificate hostname coverage stated. Independently re-fetched both current and v1.37 official Ingress documentation, including the later TLS section, to verify both corrections. No external routing or TLS handshake was runtime-tested."
+    },
+    {
+      "id": "network-policies",
+      "verdict": "approved",
+      "sources_checked": [
+        "https://kubernetes.io/docs/concepts/services-networking/network-policies/",
+        "https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/",
+        "https://v1-37.docs.kubernetes.io/docs/concepts/services-networking/network-policies/"
+      ],
+      "notes": "Reviewed all theory and drills inspect-policy-yaml and describe-policy (2/2), independently rereading revised theory, teach-back questions and drill contracts in the second pass. Directional isolation, additive rules, both-end permission, replies, combined/alternative peer selectors and actual DNS-path guidance remain accurate. F006 resolved: union semantics are now explicitly restricted to filtered traffic; same-Pod and hosting-node exceptions and implementation-dependent hostNetwork behavior are stated, without promising complete host isolation. Fresh v1.37 documentation windows independently confirm the exceptions and hostNetwork qualification. Practice gap remains: both drills inspect an object rather than create policy or actually test allowed/denied flows and DNS with an enforcing plugin."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "lesson_id": "secret-consumption",
+      "severity": "high",
+      "issue": "Drill describe-secret ('Inspect Secret shape without printing its payload') accepts an unspecified Secret type and its prompt, hints and explanation present kubectl describe secret as a way to display only type/key sizes without values. That is not generally safe: for kubernetes.io/service-account-token Secrets, describe prints the token itself. The official v1.37 ServiceAccount task shows this exact command/output, omits the token from the published example deliberately, and warns against onlookers. Following this drill against such an existing Secret can disclose a usable credential.",
+      "required_change": "Constrain this drill explicitly to the disposable Opaque password fixture created by create-fake-secret, with no sensitive annotations, and explain that describe is NOT payload-free for every Secret type, especially service-account-token Secrets. Alternatively replace the task with a genuinely restricted metadata/type/key-name query and stop promising byte counts if that query does not calculate them. Update the title/prompt/hints/explanation consistently; do not describe generic describe output as universally safe or use a real token to demonstrate the warning.",
+      "source": "https://v1-37.docs.kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/",
+      "status": "resolved"
+    },
+    {
+      "id": "F002",
+      "lesson_id": "debugging-and-evidence",
+      "severity": "medium",
+      "issue": "Drill ephemeral-ps is presented as inspecting processes, but its kubectl debug command has neither --attach=true nor -i nor a subsequent logs request. Official v1.37 help says attach defaults to false unless stdin is requested. The ephemeral container can execute ps, but its output is not delivered to this caller, so merely creating it does not provide the diagnostic evidence the drill is teaching the learner to obtain.",
+      "required_change": "Add explicit --attach=true to the canonical command so the non-interactive ps output is returned, without requiring a TTY or interactive shell, and explain the attachment choice. Alternatively teach a separate explicit logs step and make the task's expected evidence match it. Preserve the existing RBAC/admission/runtime-targeting and tool-availability preconditions. Do not imply that --target alone attaches stdout.",
+      "source": "https://v1-37.docs.kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/",
+      "status": "resolved"
+    },
+    {
+      "id": "F003",
+      "lesson_id": "helm-releases",
+      "severity": "medium",
+      "issue": "Drill helm-rollback asks to 'bound the operation with a 120-second timeout', but helm rollback --wait --timeout=120s does not impose a hard 120-second wall-clock limit on the complete rollback. Official command help defines --timeout as the wait for any individual Kubernetes operation, such as a hook Job; hook execution and resource-readiness phases can make total elapsed time exceed that value. This differs from the clearly observer-bounded kubectl rollout/wait drills.",
+      "required_change": "Change the rollback prompt to ask for Helm's per-operation timeout of 120 seconds and add an explanation that the complete rollback, including hooks and readiness waiting, may take longer. Make the lesson's bounded-timeout wording and related Helm drill explanations consistent where they could otherwise imply a total elapsed-time guarantee. Retain --wait --timeout=120s unless an explicitly version/shell-specific external wall-clock deadline is intentionally being taught.",
+      "source": "https://helm.sh/docs/helm/helm_rollback/",
+      "status": "resolved"
+    },
+    {
+      "id": "F004",
+      "lesson_id": "ingress-routing",
+      "severity": "low",
+      "issue": "The section 'An API object needs an implementation' says 'Standard resource backends reference a Service'. In the official Ingress API terminology, a Resource backend is an ObjectRef to another resource and is mutually exclusive with a Service backend. The statement conflates the two schema alternatives and can cause a learner to choose backend.resource while trying to reference a Service.",
+      "required_change": "Replace the sentence with an explicitly scoped Service-backend statement: a Service backend references a same-namespace Service and its Service port. Briefly distinguish the optional backend.resource ObjectRef as a separate, implementation-supported alternative that cannot be specified together with backend.service; do not imply it is a Service reference.",
+      "source": "https://kubernetes.io/docs/concepts/services-networking/ingress/",
+      "status": "resolved"
+    },
+    {
+      "id": "F005",
+      "lesson_id": "ingress-routing",
+      "severity": "low",
+      "issue": "The section 'TLS termination does not repair the backend' calls tls.crt and tls.key merely conventional Secret contents. For the standard Ingress TLS behavior being described, the official v1.37 Ingress documentation says the TLS Secret must contain those named keys. The current qualification makes a required input contract sound optional.",
+      "required_change": "State explicitly that the referenced TLS Secret must contain certificate key tls.crt and private-key key tls.key for the standard configuration described, and that certificate hostnames must cover the requested names. Preserve the same-namespace and edge-termination caveats; do not claim that arbitrary alternative key names are portable.",
+      "source": "https://v1-37.docs.kubernetes.io/docs/concepts/services-networking/ingress/",
+      "status": "resolved"
+    },
+    {
+      "id": "F006",
+      "lesson_id": "network-policies",
+      "severity": "medium",
+      "issue": "The section 'Policies restrict selected Pods in a direction' states without an exception that once isolated 'the union of applicable allow rules determines permitted traffic'. Standard NetworkPolicy explicitly cannot block a Pod's access to itself and permits traffic to/from that Pod's own node; the v1.37 documentation names these exceptions before describing isolation. The existing additive-policy discussion and DNS caveats do not state this boundary limitation, so a learner can incorrectly infer that an empty allow set establishes complete host/node isolation.",
+      "required_change": "Qualify the union rule to traffic subject to standard NetworkPolicy filtering and explicitly state the same-Pod/own-node exceptions. Explain briefly that deny-all NetworkPolicy is not complete isolation from the hosting node; hostNetwork behavior is implementation-dependent and must not be assumed identical to ordinary Pod-network policy. Keep the existing additive, both-direction, CNI-enforcement and actual-DNS-path guidance.",
+      "source": "https://v1-37.docs.kubernetes.io/docs/concepts/services-networking/network-policies/",
+      "status": "resolved"
+    }
+  ]
+}

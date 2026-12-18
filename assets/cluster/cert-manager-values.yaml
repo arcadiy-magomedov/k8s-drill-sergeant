@@ -1,0 +1,10 @@
+# Official cert-manager v1.22.0: tested on Kubernetes 1.34 through 1.37.
+# https://cert-manager.io/docs/releases/
+# Only the disposable owned kind cluster installs these cluster-wide components.
+crds:
+  enabled: true
+replicaCount: 1
+prometheus:
+  enabled: false
+startupapicheck:
+  enabled: true
